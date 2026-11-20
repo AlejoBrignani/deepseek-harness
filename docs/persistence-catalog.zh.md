@@ -61,6 +61,7 @@
 | `event:session/end-seed` | event | `5e6db6e24948d4a853c71cb9fabd252ad051ce93d4672c1266cf837c1c17b84e` | [`{ type: "session/end-seed" }`](#persistence-type-sha256-5e6db6e24948d4a853c71cb9fabd252ad051ce93d4672c1266cf837c1c17b84e) |
 | `event:session/title` | event | `1b912703e2d64f91c99c675b8f805b01076c8325b905c1218ad81ef0b24909d5` | [`{ type: "session/title" }`](#persistence-type-sha256-1b912703e2d64f91c99c675b8f805b01076c8325b905c1218ad81ef0b24909d5) |
 | `event:session/title-llm-request` | event | `3bca25b2baa6b22be9b577621a7603497f40870ed88a8dac4383d37dc2bb6e18` | [`{ type: "session/title-llm-request" }`](#persistence-type-sha256-3bca25b2baa6b22be9b577621a7603497f40870ed88a8dac4383d37dc2bb6e18) |
+| `event:skill/selection` | event | `d7cfc2c2eeba7def2940be14bf27e7e4aadcd4ccaa8c6ede86ae1a2d93cf7e6f` | [`{ type: "skill/selection" }`](#persistence-type-sha256-d7cfc2c2eeba7def2940be14bf27e7e4aadcd4ccaa8c6ede86ae1a2d93cf7e6f) |
 | `event:step/end` | event | `e0a787e6ec76c7c94fecbc501b489164ab0293db05bc947914077ad01e674f05` | [`{ type: "step/end" }`](#persistence-type-sha256-e0a787e6ec76c7c94fecbc501b489164ab0293db05bc947914077ad01e674f05) |
 | `event:step/start` | event | `4513e088d43e6c68425be30451b9f961cc264fe7318ca62681c41d4d78615986` | [`{ type: "step/start" }`](#persistence-type-sha256-4513e088d43e6c68425be30451b9f961cc264fe7318ca62681c41d4d78615986) |
 | `event:subagent/catalog` | event | `d49164d37eab0f0f70fa787c65d887abbea869c010ccb103d717fab3519c3a41` | [`{ type: "subagent/catalog" }`](#persistence-type-sha256-d49164d37eab0f0f70fa787c65d887abbea869c010ccb103d717fab3519c3a41) |
@@ -902,6 +903,30 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 来源：[`packages/session/session-log-deepseek/src/types.ts:96`](../packages/session/session-log-deepseek/src/types.ts)
 
+### `skill/*`
+
+<a id="skillselection--log-only"></a>
+
+#### `skill/selection` — log-only
+
+```ts persistence-catalog
+/**
+ * The session's model-invocable skill selection, complete and replacing.
+ * Log-only: it records which skills later turns may be offered and load,
+ * so a resumed or forked session rebuilds the same selection instead of
+ * the deployment default. Required, not ignorable: dropping it would
+ * change the catalog the model sees.
+ */
+'skill/selection': {
+  /** Complete selected set; a later event replaces this one. */
+  readonly skills: readonly string[]
+  /** Who changed the selection: the human surface or the agent. */
+  readonly source: 'user' | 'agent'
+}
+```
+
+来源：[`packages/skill/skill/src/session.ts:34`](../packages/skill/skill/src/session.ts)
+
 ### `step/*`
 
 <a id="stepend--log-only"></a>
@@ -1385,6 +1410,14 @@ SHA-256: `c8e6f48878cc2a2f0dc59682280d81f407943fb503f32c64bf9ff3d9393c3eff`
 SHA-256: `5b232a9b9bfcc0fc6794dab7865bcf203a65785c5de5aa647a51228bff628413`
 
 `"after"`
+
+<a id="persistence-type-sha256-33d73b60d1d1bfc788176037ad7685b4de38b09495592088f1356d2273c7a3a3"></a>
+
+### `"agent"`
+
+SHA-256: `33d73b60d1d1bfc788176037ad7685b4de38b09495592088f1356d2273c7a3a3`
+
+`"agent"`
 
 <a id="persistence-type-sha256-fbd2c74b346a1595b376139c587fadd23e4a21acc9c0abce342975b6cfc60986"></a>
 
@@ -2591,6 +2624,14 @@ SHA-256: `6ebcc2dbec9f2dabca9f668ae6d39e877899b180740570f453409db339221df3`
 SHA-256: `1922cd79a70806c17758185a6ef0458bc1fb3900363906733421c16414da2509`
 
 `"skill-invocation"`
+
+<a id="persistence-type-sha256-a740074c0f4cc6a516231b22ede4c686349866beca6b602ac52d04c1f991cb9c"></a>
+
+### `"skill/selection"`
+
+SHA-256: `a740074c0f4cc6a516231b22ede4c686349866beca6b602ac52d04c1f991cb9c`
+
+`"skill/selection"`
 
 <a id="persistence-type-sha256-6f9e00383836275e46c0a9915767f9bb561be5fc30aae490174908a93e99a912"></a>
 
@@ -4862,7 +4903,7 @@ SHA-256: `65d583e66518c5236015e0846470fb32efcf92375ed306aef14e50a9d2cd2099`
 
 SHA-256: `672c4aa2a9b736e3d6e5da6346d2e2ed5e3573f2d0baafa18e7407c9f3fee3db`
 
-来源：[`packages/skill/skill/src/index.ts:146`](../packages/skill/skill/src/index.ts)
+来源：[`packages/skill/skill/src/index.ts:172`](../packages/skill/skill/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -5721,6 +5762,17 @@ SHA-256: `1ab2ef1296f157ba96998f179bb5daa9d21a82480da2901127aeab2730797c92`
 
 - `"error"`
 - `"success"`
+
+<a id="persistence-type-sha256-3854343c105c10f9e6574a5d638f31fa83c50bc107cd66f02d691dfe4f8f9392"></a>
+
+### `union (2 variants)`
+
+SHA-256: `3854343c105c10f9e6574a5d638f31fa83c50bc107cd66f02d691dfe4f8f9392`
+
+以下类型之一：
+
+- `"agent"`
+- `"user"`
 
 <a id="persistence-type-sha256-50cf02d875f8a1f1411f4a6fbcffab9120ccef5f74a47331fbf29480e5f68f48"></a>
 
@@ -8122,6 +8174,19 @@ SHA-256: `5dd766ccd1702a1142ad8b4bd44f2242f8e8a6752669ad3de0a5d224329b1438`
 | `shadowedSeqs` | 必需 | [`number[]`](#persistence-type-sha256-5d03ba38734809bcbd2a55221bd938b3b3fc34b49bb686c6113e9e4931e3aa78) |
 | `shadowedTokenCount` | 必需 | `number` |
 
+<a id="persistence-type-sha256-3a40a15f9611ebf72c126533d3762f53964c85cadd389cee182b64ad81aa6b6b"></a>
+
+### `{ skills, source }`
+
+SHA-256: `3a40a15f9611ebf72c126533d3762f53964c85cadd389cee182b64ad81aa6b6b`
+
+来源：[`packages/skill/skill/src/session.ts:34`](../packages/skill/skill/src/session.ts)
+
+| 属性 | 存在性 | 类型 |
+|---|---|---|
+| `skills` | 必需 | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
+| `source` | 必需 | [`union (2 variants)`](#persistence-type-sha256-3854343c105c10f9e6574a5d638f31fa83c50bc107cd66f02d691dfe4f8f9392) |
+
 <a id="persistence-type-sha256-54f9276a1617d7c12594722c89cfe864bcbe4517e9a6f9c98bab14f199a135e0"></a>
 
 ### `{ step, stream, turn }`
@@ -8891,6 +8956,22 @@ SHA-256: `3bca25b2baa6b22be9b577621a7603497f40870ed88a8dac4383d37dc2bb6e18`
 | `seq` | 必需 | `number` |
 | `time` | 必需 | `number` |
 | `type` | 必需 | `"session/title-llm-request"` |
+
+<a id="persistence-type-sha256-d7cfc2c2eeba7def2940be14bf27e7e4aadcd4ccaa8c6ede86ae1a2d93cf7e6f"></a>
+
+<a id="persistence-type-eventskillselection"></a>
+
+### `{ type: "skill/selection" }`
+
+SHA-256: `d7cfc2c2eeba7def2940be14bf27e7e4aadcd4ccaa8c6ede86ae1a2d93cf7e6f`
+
+| 属性 | 存在性 | 类型 |
+|---|---|---|
+| `data` | 必需 | [`{ skills, source }`](#persistence-type-sha256-3a40a15f9611ebf72c126533d3762f53964c85cadd389cee182b64ad81aa6b6b) |
+| `ignorable` | 可选 | `true` |
+| `seq` | 必需 | `number` |
+| `time` | 必需 | `number` |
+| `type` | 必需 | `"skill/selection"` |
 
 <a id="persistence-type-sha256-e0a787e6ec76c7c94fecbc501b489164ab0293db05bc947914077ad01e674f05"></a>
 

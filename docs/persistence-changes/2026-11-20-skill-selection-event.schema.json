@@ -1,0 +1,19 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:skill/selection","kind":"event","event":"skill/selection","surface":false,"digest":"d7cfc2c2eeba7def2940be14bf27e7e4aadcd4ccaa8c6ede86ae1a2d93cf7e6f"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "33d73b60d1d1bfc7": {"kind":"literal","value":"agent"},
+    "3854343c105c10f9": {"kind":"union","types":["33d73b60d1d1bfc7","68f44f59e91c4139"]},
+    "3a40a15f9611ebf7": {"kind":"object","properties":[{"name":"skills","type":"93c33d9687613293","optional":false},{"name":"source","type":"3854343c105c10f9","optional":false}],"indices":[]},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "68f44f59e91c4139": {"kind":"literal","value":"user"},
+    "93c33d9687613293": {"kind":"array","element":"4cd48f3e5108bd6e"},
+    "a740074c0f4cc6a5": {"kind":"literal","value":"skill/selection"},
+    "d7cfc2c2eeba7def": {"kind":"object","properties":[{"name":"data","type":"3a40a15f9611ebf7","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"a740074c0f4cc6a5","optional":false}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true}
+  }
+}
