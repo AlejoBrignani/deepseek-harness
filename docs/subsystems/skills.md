@@ -203,14 +203,22 @@ interface SkillLookupOptions {
 
 ```ts type-equiv
 /**
- * Registry read options: provider lookup context plus the viewing scope.
- * The registry consumes `scope` to select layers; providers receive the same
- * borrowed options object and read only their {@link SkillLookupOptions}
- * contract from it.
+ * Registry read options: provider lookup context plus the viewing scope and
+ * audience. The registry consumes `scope` and `audience` to select layers and
+ * restrictions; providers receive the same borrowed options object and read
+ * only their {@link SkillLookupOptions} contract from it.
  */
 interface SkillViewOptions extends SkillLookupOptions {
   /** Viewing scope (the calling agent); omitted reads the global layer alone. */
   readonly scope?: ScopeKey | undefined
+  /**
+   * Whose catalog this read serves. Defaults to `'model'` — the fail-safe
+   * direction: a read that does not declare a human audience sees the viewing
+   * scope's restrictions. `'user'` reads see the unrestricted catalog, because
+   * a human-explicit invocation and a browser skill list are not model
+   * discovery.
+   */
+  readonly audience?: 'model' | 'user' | undefined
 }
 ```
 
@@ -267,7 +275,7 @@ Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/
 
 ### `ctx.skills` — `SkillRegistry`
 
-Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.
+Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. A scope restricts the names it inherits for model-facing reads through SkillRegistry.restrict, the masking operation the tools registry established. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.
 
 ```ts cordis-catalog
 /**
@@ -295,11 +303,26 @@ registerProvider(create: (control: SkillProviderControl) => SkillProvider): () =
 register(skill: SkillRegistration): () => void
 
 /**
+ * Restrict model-facing skill discovery for the calling agent scope. A
+ * restriction masks the names its layer inherits from farther layers;
+ * `audience: 'user'` reads and the restricting layer's own registrations
+ * stay visible. Restrictions across the scope chain intersect, an empty
+ * filter is rejected, and skill-name grammar is validated. Names are not
+ * checked for membership in the catalog: they come from watched roots, where
+ * a name can be legitimately absent from one observation.
+ * @param filter - mask over inherited names: `allow` (keep only) and/or `deny` (remove).
+ * @returns the exact disposer that lifts this restriction.
+ */
+restrict(filter: SkillRestriction): () => void
+
+/**
  * List invocation-neutral skill summaries for a workspace. Consumers apply
  * model or user invocation policy at their operational boundary. Lookup
  * options and provider candidates are readonly same-process values borrowed
  * throughout discovery.
- * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
+ * @param options - view options; `scope` selects the viewing agent's layers,
+ *   `audience` selects model or human catalog semantics, `cwd` selects
+ *   project roots, and `signal` cancels discovery.
  * @returns all sorted winning summaries.
  */
 async list(options: SkillViewOptions = {}): Promise<SkillSummary[]>
@@ -308,7 +331,9 @@ async list(options: SkillViewOptions = {}): Promise<SkillSummary[]>
  * Observe the current invocation-neutral catalog and whether discovery completed within a stable revision.
  * Incomplete observations are never cached, allowing consumers to retain last-good state and
  * retry on their next request boundary.
- * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
+ * @param options - view options; `scope` selects the viewing agent's layers,
+ *   `audience` selects model or human catalog semantics, `cwd` selects
+ *   project roots, and `signal` cancels discovery.
  * @returns sorted summaries plus discovery-completeness state.
  */
 async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot>
@@ -319,6 +344,7 @@ async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot>
  * loading so an uncooperative provider cannot hang the caller.
  * @param name - kebab-case skill name.
  * @param options - view options; `scope` selects the viewing agent's layers,
+ *   `audience` selects model or human catalog semantics,
  *   `cwd` selects workspace-sensitive skills, and `signal` cancels work.
  * @returns the full skill, including body content, or `undefined`.
  */
