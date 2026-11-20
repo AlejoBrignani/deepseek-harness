@@ -190,7 +190,9 @@ export function apply(ctx: Context, config: Config = {}): void {
     const lookup = { cwd: await ctx.workingDirectory.ensure(agent, signal), signal, scope: agent }
     const injections: UserMessage[] = []
     for (const name of names) {
-      const skill = await ctx.skills.get(name, lookup)
+      // A human-explicit invocation is not model discovery: the read declares
+      // its audience so a model-facing scope restriction cannot close this path.
+      const skill = await ctx.skills.get(name, { ...lookup, audience: 'user' })
       signal.throwIfAborted()
       // Unknown names and user-disabled skills stay plain prose: the
       // gesture was never a claim this boundary recognizes. The check sits

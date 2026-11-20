@@ -1201,6 +1201,38 @@ describe('user-explicit invocation injection', () => {
     expect(injections).toHaveLength(1)
   })
 
+  it('keeps the /name gesture while a model-facing restriction masks discovery', async () => {
+    const { ctx, agent } = await invokeHarness()
+    const { scope } = await mintAgentScope(ctx, agent)
+    const scopedSkills = scope.ctx.get('skills')
+    if (scopedSkills === undefined) throw new Error('skills service missing')
+    scopedSkills.restrict({ allow: ['model-only-skill'] })
+
+    // The model-facing catalog advertises only the allowed skill.
+    const prefix = await composePrefixForAgent(ctx, agent)
+    const catalog = prefix.find(message => (message.source as { kind?: string }).kind === 'skill-catalog')
+    expect(JSON.stringify(catalog?.content ?? '')).toContain('model-only-skill')
+    expect(JSON.stringify(catalog?.content ?? '')).not.toContain('shared-skill')
+
+    // The masked name is denied at the loader gate too.
+    const denied = await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: ToolCallId('masked-load'),
+      name: 'skill',
+      arguments: { name: 'shared-skill' },
+      agent,
+    })
+    expect(denied.isError).toBe(true)
+
+    // The human-explicit gesture is not model discovery and still injects it.
+    const decision = await proposeStep(ctx, agent, [gesture('/shared-skill go')])
+    if (decision.kind !== 'enter') throw new Error('expected enter')
+    expect(decision.messages.some(message =>
+      (message.source as { kind?: string; name?: string }).kind === 'skill-invocation'
+      && (message.source as { name?: string }).name === 'shared-skill')).toBe(true)
+    await scope.dispose()
+  })
+
   it('passes a downstream reject through both pre-step listeners untouched', async () => {
     const { ctx, agent } = await invokeHarness()
     const signal = new AbortController().signal
