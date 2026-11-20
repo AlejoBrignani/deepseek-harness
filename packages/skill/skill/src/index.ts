@@ -13,11 +13,16 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { AnonymousEntries, NamedEntries, ScopedLayers, scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
 import z from '@deepseek-ai/schemastery'
 import type Schema from '@deepseek-ai/schemastery'
+import { skillSelectionProjectionDefinition } from './session.ts'
+
+export { skillSelectionProjectionDefinition } from './session.ts'
 
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const DEFAULT_COLLECT_CACHE_ENTRIES = 128
@@ -409,11 +414,34 @@ export class SkillRegistry extends Service {
   /** Stable identities for cache keys; scope keys are opaque identity-compared objects. */
   private readonly scopeIds = new WeakMap<ScopeKey, number>()
   private nextScopeId = 1
+  /** Ready selection fold; absent while the composition mounts no projection registry. */
+  private skillSelectionProjectionHandle: ProjectionHandle<string[]> | undefined
 
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'skills')
     this.collectCacheMaxEntries = config.collectCacheMaxEntries ?? DEFAULT_COLLECT_CACHE_ENTRIES
     assertPositiveInteger('collectCacheMaxEntries', this.collectCacheMaxEntries)
+  }
+
+  protected async [Service.init](): Promise<void> {
+    const binding = this.ctx.inject(['sessionProjections'], async (ctx) => {
+      this.skillSelectionProjectionHandle = await ctx.sessionProjections.register(skillSelectionProjectionDefinition)
+      return () => { this.skillSelectionProjectionHandle = undefined }
+    })
+    if (this.ctx.get('sessionProjections') !== undefined) await binding
+  }
+
+  /**
+   * Read the skill selection a Session committed to its log, without
+   * activating an Agent for it. An empty result means the Session committed
+   * no selection; the registry reports that fact and leaves the policy an
+   * empty selection implies to its consumers.
+   * @param session - Session whose committed selection is read.
+   * @returns the selected skill names, or `undefined` when the composition
+   *   mounts no projection registry to fold the log with.
+   */
+  selectionFor(session: Session): readonly string[] | undefined {
+    return this.skillSelectionProjectionHandle?.stateOf(session)
   }
 
   /**

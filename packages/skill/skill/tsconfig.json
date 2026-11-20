@@ -21,7 +21,13 @@
       "path": "../../core/scope"
     },
     {
+      "path": "../../core/session"
+    },
+    {
       "path": "../../llm/llm"
+    },
+    {
+      "path": "../../session/session-projection"
     },
     {
       "path": "../../util/values"
