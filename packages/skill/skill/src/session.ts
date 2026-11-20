@@ -17,8 +17,12 @@ import { z } from 'zod'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
-    /** Selected skill names, complete as of the latest selection event. */
-    skillSelection: readonly string[]
+    /**
+     * Selected skill names, complete as of the latest selection event, or
+     * `null` when the Session never committed one and the deployment default
+     * answers for it.
+     */
+    skillSelection: readonly string[] | null
   }
 }
 
@@ -41,15 +45,19 @@ declare module '@deepseek-ai/dsh-session/types' {
 }
 
 /**
- * Selection recorded for a Session, empty until it commits a selection event.
- * The fold takes the latest event whole, so replayed, forked, and live logs
- * reach the same state.
+ * Selection recorded for a Session: `null` until it commits a selection event,
+ * and the committed list after, empty included. The fold takes the latest event
+ * whole, so replayed, forked, and live logs reach the same state.
+ *
+ * The two absences are deliberately different states. `null` says the Session
+ * never chose, which is the one case a deployment default may answer for; `[]`
+ * says the Session chose nothing, which no default may override.
  */
 export const skillSelectionProjectionDefinition = {
   key: 'skillSelection',
-  stateSchema: z.array(z.string()),
-  init: () => [],
+  stateSchema: z.array(z.string()).nullable(),
+  init: () => null,
   apply: (state, event) => event.type === 'skill/selection' ? [...event.data.skills] : state,
-  wire: { viewSchema: z.array(z.string()), view: state => state },
-  stateVersion: 1,
-} satisfies ProjectionDefinition<'skillSelection', string[]>
+  wire: { viewSchema: z.array(z.string()).nullable(), view: state => state },
+  stateVersion: 2,
+} satisfies ProjectionDefinition<'skillSelection', string[] | null>

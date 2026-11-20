@@ -29,10 +29,13 @@ const selectionEvent = (seq: number, skills: readonly string[], source: 'user' |
 })
 
 describe('skillSelection projection', () => {
-  it('starts empty and takes each later selection whole', async () => {
+  it('starts uncommitted and takes each later selection whole', async () => {
     const ctx = await harness()
     const session = ctx.sessions.create()
-    expect(ctx.skills.selectionFor(session)).toEqual([])
+    // Never committed is not the same fact as committed-empty: only the first
+    // one lets a deployment default answer for the Session.
+    expect(ctx.skills.selectionFor(session)).toBeNull()
+    expect(ctx.sessionProjections.snapshot(session).values.skillSelection).toBeNull()
 
     session.append('skill/selection', { skills: ['alpha', 'beta'], source: 'user' })
     expect(ctx.skills.selectionFor(session)).toEqual(['alpha', 'beta'])

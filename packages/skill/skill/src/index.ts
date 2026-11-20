@@ -415,7 +415,7 @@ export class SkillRegistry extends Service {
   private readonly scopeIds = new WeakMap<ScopeKey, number>()
   private nextScopeId = 1
   /** Ready selection fold; absent while the composition mounts no projection registry. */
-  private skillSelectionProjectionHandle: ProjectionHandle<string[]> | undefined
+  private skillSelectionProjectionHandle: ProjectionHandle<string[] | null> | undefined
 
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'skills')
@@ -433,14 +433,18 @@ export class SkillRegistry extends Service {
 
   /**
    * Read the skill selection a Session committed to its log, without
-   * activating an Agent for it. An empty result means the Session committed
-   * no selection; the registry reports that fact and leaves the policy an
-   * empty selection implies to its consumers.
+   * activating an Agent for it. The three answers are different facts: `null`
+   * says the Session never committed a selection, which is the one case a
+   * deployment default may answer for; an empty list says it committed an empty
+   * selection, which is a decision of its own; `undefined` says the composition
+   * mounts no projection registry to fold the log with. The registry reports
+   * them and leaves the policy to its consumers.
    * @param session - Session whose committed selection is read.
-   * @returns the selected skill names, or `undefined` when the composition
-   *   mounts no projection registry to fold the log with.
+   * @returns the selected skill names, `null` when the Session never committed
+   *   a selection, or `undefined` when the composition mounts no projection
+   *   registry to fold the log with.
    */
-  selectionFor(session: Session): readonly string[] | undefined {
+  selectionFor(session: Session): readonly string[] | null | undefined {
     return this.skillSelectionProjectionHandle?.stateOf(session)
   }
 
