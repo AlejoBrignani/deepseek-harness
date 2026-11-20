@@ -244,7 +244,7 @@ interface Config {
 
 Session 以持久的仅日志事件 [`skill/selection`](../persistence-catalog.zh.md) 记录其面向模型的选择，其中包含完整的已选名称列表，以及该选择来自人类界面还是智能体。每个事件都替换前一个事件，因此恢复或分叉的 Session 会重建同一份选择；该事件不携带表面操作，因为模型的输入是消费方发布的目录，而非这条记录。该事件是必需的而非可忽略的：无法解释它的读取方会拒绝该日志，而不是重建一个目录不同的 Session。
 
-`ctx.skills.selectionFor(session)` 在不激活 Agent 的前提下读取 `skillSelection` 投影——即最近一次提交的列表，在首个选择事件之前为空。该投影对客户端可见，因此载体也能通过 `ctx.sessionProjections` 获得当前选择。未挂载投影注册表的组合读到 `undefined`，registry 自身的目录行为保持不变。
+`ctx.skills.selectionFor(session)` 在不激活 Agent 的前提下读取 `skillSelection` 投影——即最近一次提交的列表：首个选择事件之前为 `null`，而 Session 提交空选择时为空列表。这一区分让部署默认值可以替从未选择的 Session 作答，而主动清空选择的 Session 保持清空。该投影对客户端可见，因此载体也能通过 `ctx.sessionProjections` 获得当前选择。未挂载投影注册表的组合读到 `undefined`，registry 自身的目录行为保持不变。
 
 ## 浏览器 Session 目录
 
@@ -286,14 +286,18 @@ Layered registry of skill providers, the host+per-scope shape the tools registry
 ```ts cordis-catalog
 /**
  * Read the skill selection a Session committed to its log, without
- * activating an Agent for it. An empty result means the Session committed
- * no selection; the registry reports that fact and leaves the policy an
- * empty selection implies to its consumers.
+ * activating an Agent for it. The three answers are different facts: `null`
+ * says the Session never committed a selection, which is the one case a
+ * deployment default may answer for; an empty list says it committed an empty
+ * selection, which is a decision of its own; `undefined` says the composition
+ * mounts no projection registry to fold the log with. The registry reports
+ * them and leaves the policy to its consumers.
  * @param session - Session whose committed selection is read.
- * @returns the selected skill names, or `undefined` when the composition
- *   mounts no projection registry to fold the log with.
+ * @returns the selected skill names, `null` when the Session never committed
+ *   a selection, or `undefined` when the composition mounts no projection
+ *   registry to fold the log with.
  */
-selectionFor(session: Session): readonly string[] | undefined
+selectionFor(session: Session): readonly string[] | null | undefined
 
 /**
  * Register a borrowed same-process provider synchronously during plugin

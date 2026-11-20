@@ -244,7 +244,7 @@ The model-facing `skill({ name })` tool validates the kebab-case name, finds the
 
 A Session records its model-invocable selection as the durable log-only [`skill/selection`](../persistence-catalog.md) event, carrying the complete selected name list and whether the human surface or the agent chose it. Each event replaces the previous one, so a resumed or forked Session rebuilds the same selection, and the event carries no surface operation because the model's input is the catalog the consumer publishes, not this record. The event is required rather than ignorable: a reader that cannot interpret it refuses the log instead of reconstructing a Session whose catalog differs.
 
-`ctx.skills.selectionFor(session)` reads the `skillSelection` projection — the latest committed list, empty before the first selection event — without activating an Agent. The projection is client-visible, so carriers also receive the current selection through `ctx.sessionProjections`. A composition that mounts no projection registry reads `undefined` and leaves the registry's catalog behavior unchanged.
+`ctx.skills.selectionFor(session)` reads the `skillSelection` projection — the latest committed list, `null` before the first selection event, and an empty list when the Session committed an empty selection — without activating an Agent. The distinction is what lets a deployment default answer for a Session that never chose, while a Session that cleared its selection keeps it cleared. The projection is client-visible, so carriers also receive the current selection through `ctx.sessionProjections`. A composition that mounts no projection registry reads `undefined` and leaves the registry's catalog behavior unchanged.
 
 ## Browser Session catalog
 
@@ -286,14 +286,18 @@ Layered registry of skill providers, the host+per-scope shape the tools registry
 ```ts cordis-catalog
 /**
  * Read the skill selection a Session committed to its log, without
- * activating an Agent for it. An empty result means the Session committed
- * no selection; the registry reports that fact and leaves the policy an
- * empty selection implies to its consumers.
+ * activating an Agent for it. The three answers are different facts: `null`
+ * says the Session never committed a selection, which is the one case a
+ * deployment default may answer for; an empty list says it committed an empty
+ * selection, which is a decision of its own; `undefined` says the composition
+ * mounts no projection registry to fold the log with. The registry reports
+ * them and leaves the policy to its consumers.
  * @param session - Session whose committed selection is read.
- * @returns the selected skill names, or `undefined` when the composition
- *   mounts no projection registry to fold the log with.
+ * @returns the selected skill names, `null` when the Session never committed
+ *   a selection, or `undefined` when the composition mounts no projection
+ *   registry to fold the log with.
  */
-selectionFor(session: Session): readonly string[] | undefined
+selectionFor(session: Session): readonly string[] | null | undefined
 
 /**
  * Register a borrowed same-process provider synchronously during plugin
