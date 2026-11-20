@@ -240,6 +240,12 @@ interface Config {
 
 面向模型的 `skill({ name })` 工具校验 kebab-case 名称，在与调用策略无关的目录中查找摘要，并在加载前通过 `isModelInvocable` 拒绝无权访问的 skill；随后它根据调用方 agent 的 cwd 重新读取完整定义，并在返回内容前再次检查策略。该工具将无法解析的 skill 报告为未知或已不可用，并返回包含 `<skill_content name="...">`、`<skill_resources>` 和 `<skill_instructions>` 的工具结果。`resourceBase` 仅按需解析显式引用的脚本、参考资料和资产；加载结果不枚举 skill 目录。因此，仅修改正文会改变后续工具调用，而不会生成目录消息或改写先前工具结果。
 
+## 选择记录
+
+Session 以持久的仅日志事件 [`skill/selection`](../persistence-catalog.zh.md) 记录其面向模型的选择，其中包含完整的已选名称列表，以及该选择来自人类界面还是智能体。每个事件都替换前一个事件，因此恢复或分叉的 Session 会重建同一份选择；该事件不携带表面操作，因为模型的输入是消费方发布的目录，而非这条记录。该事件是必需的而非可忽略的：无法解释它的读取方会拒绝该日志，而不是重建一个目录不同的 Session。
+
+`ctx.skills.selectionFor(session)` 在不激活 Agent 的前提下读取 `skillSelection` 投影——即最近一次提交的列表，在首个选择事件之前为空。该投影对客户端可见，因此载体也能通过 `ctx.sessionProjections` 获得当前选择。未挂载投影注册表的组合读到 `undefined`，registry 自身的目录行为保持不变。
+
 ## 浏览器 Session 目录
 
 `SkillListRequest` 通过 `sessionId` 指定一个 Session；`SkillListValue` 返回允许用户调用的条目，其中包含名称、描述、可选使用提示与模型调用可用性。`SessionSkillCatalog` 在不激活 Agent 的前提下读取 Session cwd 与记录的 preset。live Agent 可以提供其作用域 registry，冷 Session 则使用 preset 的 standing scope。
@@ -278,6 +284,17 @@ Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/
 Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. A scope restricts the names it inherits for model-facing reads through SkillRegistry.restrict, the masking operation the tools registry established. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.
 
 ```ts cordis-catalog
+/**
+ * Read the skill selection a Session committed to its log, without
+ * activating an Agent for it. An empty result means the Session committed
+ * no selection; the registry reports that fact and leaves the policy an
+ * empty selection implies to its consumers.
+ * @param session - Session whose committed selection is read.
+ * @returns the selected skill names, or `undefined` when the composition
+ *   mounts no projection registry to fold the log with.
+ */
+selectionFor(session: Session): readonly string[] | undefined
+
 /**
  * Register a borrowed same-process provider synchronously during plugin
  * apply, into the calling context's layer: a scoped context (an agent
@@ -350,6 +367,8 @@ async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot>
  */
 async get(name: string, options: SkillViewOptions = {}): Promise<SkillDefinition | undefined>
 ```
+
+Types: [Session](session.zh.md)
 
 Source: [`packages/skill/skill/src/index.ts`](../../packages/skill/skill/src/index.ts)
 

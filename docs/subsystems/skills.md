@@ -240,6 +240,12 @@ Before each later model step, the consumer applies exact tool visibility and com
 
 The model-facing `skill({ name })` tool validates the kebab-case name, finds the summary in the invocation-neutral catalog, rejects it before loading unless `isModelInvocable` permits access, then rereads the complete definition for the calling agent cwd and rechecks the policy before returning content. It reports an unresolved skill as unknown or no longer available and returns a tool result containing `<skill_content name="...">`, `<skill_resources>`, and `<skill_instructions>`. `resourceBase` resolves explicitly referenced scripts, references, and assets only as needed; the loaded result does not enumerate a skill directory. Body-only edits therefore change later tool calls without producing catalog messages or rewriting earlier tool results.
 
+## Selection record
+
+A Session records its model-invocable selection as the durable log-only [`skill/selection`](../persistence-catalog.md) event, carrying the complete selected name list and whether the human surface or the agent chose it. Each event replaces the previous one, so a resumed or forked Session rebuilds the same selection, and the event carries no surface operation because the model's input is the catalog the consumer publishes, not this record. The event is required rather than ignorable: a reader that cannot interpret it refuses the log instead of reconstructing a Session whose catalog differs.
+
+`ctx.skills.selectionFor(session)` reads the `skillSelection` projection — the latest committed list, empty before the first selection event — without activating an Agent. The projection is client-visible, so carriers also receive the current selection through `ctx.sessionProjections`. A composition that mounts no projection registry reads `undefined` and leaves the registry's catalog behavior unchanged.
+
 ## Browser Session catalog
 
 `SkillListRequest` addresses one Session by `sessionId`; `SkillListValue` returns the user-invocable entries with name, description, optional usage guidance, and model-invocation availability. `SessionSkillCatalog` reads the Session cwd and recorded preset without activating an Agent. A live Agent may supply its scoped registry, while a cold Session uses the preset's standing scope.
@@ -278,6 +284,17 @@ Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/
 Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. A scope restricts the names it inherits for model-facing reads through SkillRegistry.restrict, the masking operation the tools registry established. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.
 
 ```ts cordis-catalog
+/**
+ * Read the skill selection a Session committed to its log, without
+ * activating an Agent for it. An empty result means the Session committed
+ * no selection; the registry reports that fact and leaves the policy an
+ * empty selection implies to its consumers.
+ * @param session - Session whose committed selection is read.
+ * @returns the selected skill names, or `undefined` when the composition
+ *   mounts no projection registry to fold the log with.
+ */
+selectionFor(session: Session): readonly string[] | undefined
+
 /**
  * Register a borrowed same-process provider synchronously during plugin
  * apply, into the calling context's layer: a scoped context (an agent
@@ -350,6 +367,8 @@ async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot>
  */
 async get(name: string, options: SkillViewOptions = {}): Promise<SkillDefinition | undefined>
 ```
+
+Types: [Session](session.md)
 
 Source: [`packages/skill/skill/src/index.ts`](../../packages/skill/skill/src/index.ts)
 
