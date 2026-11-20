@@ -4,8 +4,9 @@
  * This package owns the Service Definition role of the skill capability seam.
  * Concrete
  * providers such as `@deepseek-ai/dsh-skill-filesystem` decide where skills come
- * from; this service only merges provider catalogs, resolves the winning skill
- * for a name, and exposes the winning summaries and definitions to consumers.
+ * from; this service only merges provider catalogs, applies per-scope
+ * model-facing restrictions, resolves the winning skill for a name, and exposes
+ * the winning summaries and definitions to consumers.
  *
  * @module @deepseek-ai/dsh-skill
  */
@@ -13,7 +14,7 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { NamedEntries, ScopedLayers, scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
+import { AnonymousEntries, NamedEntries, ScopedLayers, scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
 import z from '@deepseek-ai/schemastery'
 import type Schema from '@deepseek-ai/schemastery'
@@ -108,14 +109,34 @@ export interface SkillLookupOptions {
 }
 
 /**
- * Registry read options: provider lookup context plus the viewing scope.
- * The registry consumes `scope` to select layers; providers receive the same
- * borrowed options object and read only their {@link SkillLookupOptions}
- * contract from it.
+ * Registry read options: provider lookup context plus the viewing scope and
+ * audience. The registry consumes `scope` and `audience` to select layers and
+ * restrictions; providers receive the same borrowed options object and read
+ * only their {@link SkillLookupOptions} contract from it.
  */
 export interface SkillViewOptions extends SkillLookupOptions {
   /** Viewing scope (the calling agent); omitted reads the global layer alone. */
   readonly scope?: ScopeKey | undefined
+  /**
+   * Whose catalog this read serves. Defaults to `'model'` — the fail-safe
+   * direction: a read that does not declare a human audience sees the viewing
+   * scope's restrictions. `'user'` reads see the unrestricted catalog, because
+   * a human-explicit invocation and a browser skill list are not model
+   * discovery.
+   */
+  readonly audience?: 'model' | 'user' | undefined
+}
+
+/**
+ * Model-facing mask one scope applies to the names it inherits. An empty
+ * filter is rejected; restrictions intersect, and the restricting layer's own
+ * registrations stay exempt.
+ */
+export interface SkillRestriction {
+  /** Keep only these names; omitted keeps every name the other terms admit. */
+  readonly allow?: readonly string[]
+  /** Remove these names; omitted removes none. */
+  readonly deny?: readonly string[]
 }
 
 /**
@@ -313,6 +334,12 @@ interface RegisteredProvider {
   order: number
 }
 
+/** One restriction compiled to membership sets at registration. */
+interface CompiledSkillRestriction {
+  readonly allow?: ReadonlySet<string>
+  readonly deny?: ReadonlySet<string>
+}
+
 interface LayerCollectResult {
   entries: IndexedCandidate[]
   cacheable: boolean
@@ -329,6 +356,8 @@ class SkillLayer implements ScopeLayer {
   readonly providers: NamedEntries<RegisteredProvider>
   /** Runtime skills registered through contexts carrying this scope. */
   readonly runtime = new Map<string, SkillDefinition>()
+  /** Model-facing restrictions registered through contexts carrying this scope, insertion-ordered. */
+  readonly restrictions = new AnonymousEntries<CompiledSkillRestriction>()
 
   constructor(scope: ScopeKey | undefined) {
     this.providers = new NamedEntries(name => new Error(scope === undefined
@@ -338,7 +367,16 @@ class SkillLayer implements ScopeLayer {
 
   /** Whether every contribution table in this aggregate layer is empty. */
   isEmpty(): boolean {
-    return this.providers.isEmpty() && this.runtime.size === 0
+    return this.providers.isEmpty() && this.runtime.size === 0 && this.restrictions.isEmpty()
+  }
+
+  /** Whether every compiled restriction in this layer admits an inherited skill name. */
+  admits(name: string): boolean {
+    for (const filter of this.restrictions.values()) {
+      if ((filter.allow !== undefined && !filter.allow.has(name))
+        || (filter.deny !== undefined && filter.deny.has(name))) return false
+    }
+    return true
   }
 }
 
@@ -350,8 +388,10 @@ class SkillLayer implements ScopeLayer {
  * composition lands in that preset's layer. A read merges the global layer
  * with the viewing scope's chain — the nearest layer's entry wins a duplicate
  * name outright, and the rank order decides duplicates only within one layer.
- * It exposes sorted invocation-neutral summaries and loads full skill bodies
- * on demand.
+ * A scope restricts the names it inherits for model-facing reads through
+ * {@link SkillRegistry.restrict}, the masking operation the tools registry
+ * established. It exposes sorted invocation-neutral summaries and loads full
+ * skill bodies on demand.
  */
 export class SkillRegistry extends Service {
   static Config: Schema<Config> = z.object({
@@ -460,11 +500,48 @@ export class SkillRegistry extends Service {
   }
 
   /**
+   * Restrict model-facing skill discovery for the calling agent scope. A
+   * restriction masks the names its layer inherits from farther layers;
+   * `audience: 'user'` reads and the restricting layer's own registrations
+   * stay visible. Restrictions across the scope chain intersect, an empty
+   * filter is rejected, and skill-name grammar is validated. Names are not
+   * checked for membership in the catalog: they come from watched roots, where
+   * a name can be legitimately absent from one observation.
+   * @param filter - mask over inherited names: `allow` (keep only) and/or `deny` (remove).
+   * @returns the exact disposer that lifts this restriction.
+   */
+  restrict(filter: SkillRestriction): () => void {
+    const scope = scopeOf(this.ctx)
+    if (scope === undefined) {
+      throw new Error('skills.restrict() requires a scoped context (agent.ctx): a context-global restriction would mask every agent — restrict the intended agent instead')
+    }
+    const allow = filter.allow
+    const deny = filter.deny
+    if (allow === undefined && deny === undefined) {
+      throw new Error('skills.restrict({}) is a no-op: pass `allow` and/or `deny` (an empty filter is almost always a materialized-empty-config bug)')
+    }
+    for (const name of [...allow ?? [], ...deny ?? []]) {
+      if (!isSkillName(name)) throw new Error(`skills.restrict() names invalid skill "${name}"`)
+    }
+    const compiled: CompiledSkillRestriction = {
+      ...allow !== undefined ? { allow: new Set(allow) } : {},
+      ...deny !== undefined ? { deny: new Set(deny) } : {},
+    }
+    return this.layers.effect(
+      this.ctx,
+      layer => layer.restrictions.append(compiled),
+      { label: 'skills.restrict()' },
+    )
+  }
+
+  /**
    * List invocation-neutral skill summaries for a workspace. Consumers apply
    * model or user invocation policy at their operational boundary. Lookup
    * options and provider candidates are readonly same-process values borrowed
    * throughout discovery.
-   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
+   * @param options - view options; `scope` selects the viewing agent's layers,
+   *   `audience` selects model or human catalog semantics, `cwd` selects
+   *   project roots, and `signal` cancels discovery.
    * @returns all sorted winning summaries.
    */
   async list(options: SkillViewOptions = {}): Promise<SkillSummary[]> {
@@ -475,7 +552,9 @@ export class SkillRegistry extends Service {
    * Observe the current invocation-neutral catalog and whether discovery completed within a stable revision.
    * Incomplete observations are never cached, allowing consumers to retain last-good state and
    * retry on their next request boundary.
-   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
+   * @param options - view options; `scope` selects the viewing agent's layers,
+   *   `audience` selects model or human catalog semantics, `cwd` selects
+   *   project roots, and `signal` cancels discovery.
    * @returns sorted summaries plus discovery-completeness state.
    */
   async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot> {
@@ -494,6 +573,7 @@ export class SkillRegistry extends Service {
    * loading so an uncooperative provider cannot hang the caller.
    * @param name - kebab-case skill name.
    * @param options - view options; `scope` selects the viewing agent's layers,
+   *   `audience` selects model or human catalog semantics,
    *   `cwd` selects workspace-sensitive skills, and `signal` cancels work.
    * @returns the full skill, including body content, or `undefined`.
    */
@@ -524,7 +604,10 @@ export class SkillRegistry extends Service {
       // The chain is part of the key rather than assumed stable: a blank-session
       // recompose re-parents an existing scope without touching this registry,
       // and only a chain-bearing key makes the next read see the new preset.
-      const key = this.collectCacheKey(options.cwd, scopeChainOf(options.scope), revision)
+      // The audience is part of it because the same layers yield different
+      // catalogs: a shared key would let an unrestricted human read satisfy a
+      // model read, or mask one.
+      const key = this.collectCacheKey(options.cwd, scopeChainOf(options.scope), revision, options.audience ?? 'model')
       const cached = this.collectCache.get(key)
       if (cached !== undefined) return { entries: cached, cacheable: true }
 
@@ -555,10 +638,18 @@ export class SkillRegistry extends Service {
     // duplicates only within one layer.
     const layers = [this.layers.global, ...this.layers.chainLayers(options.scope)]
     const merged = new Map<string, IndexedCandidate>()
+    const restricted = options.audience !== 'user'
     let cacheable = true
     for (const layer of layers) {
       const collected = await this.collectLayer(layer, options)
       if (!collected.cacheable) cacheable = false
+      // A restriction masks what its layer inherits, never the layer's own
+      // entries: the entries just collected are merged after this pass.
+      if (restricted) {
+        for (const name of [...merged.keys()]) {
+          if (!layer.admits(name)) merged.delete(name)
+        }
+      }
       for (const entry of collected.entries) merged.set(entry.candidate.name, entry)
     }
     return { entries: merged, cacheable }
@@ -640,8 +731,13 @@ export class SkillRegistry extends Service {
     return id
   }
 
-  private collectCacheKey(cwd: string | undefined, chain: ScopeKey[], revision: number): string {
-    return JSON.stringify({ cwd, scopes: chain.map(key => this.scopeId(key)), revision })
+  private collectCacheKey(
+    cwd: string | undefined,
+    chain: ScopeKey[],
+    revision: number,
+    audience: 'model' | 'user',
+  ): string {
+    return JSON.stringify({ cwd, scopes: chain.map(key => this.scopeId(key)), revision, audience })
   }
 
   /** Notify catalog observers without making their refresh work load-bearing. */

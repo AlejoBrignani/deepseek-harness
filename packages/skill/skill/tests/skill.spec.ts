@@ -1270,3 +1270,226 @@ describe('SkillRegistry scoped layers', () => {
     await preset.dispose()
   })
 })
+
+describe('SkillRegistry restrict()', () => {
+  it('masks inherited names for the restricting scope and exempts its own registrations', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([
+      memorySkill('global-a', 'Global A', 10),
+      memorySkill('global-b', 'Global B', 10),
+    ]))
+    const preset = createScope(ctx, { preset: 'restricted' })
+    const sibling = createScope(ctx, { preset: 'sibling' })
+    const skills = scopedSkills(preset.ctx)
+    skills.register({ name: 'preset-skill', description: 'Preset', source: 'preset', content: 'Preset body.' })
+    skills.restrict({ allow: ['global-a'] })
+    const scope = scopeOf(preset.ctx)
+
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['global-a', 'preset-skill'])
+    expect((await ctx.skills.get('preset-skill', { scope }))?.content).toBe('Preset body.')
+    expect(await ctx.skills.get('global-b', { scope })).toBeUndefined()
+    // A sibling scope and the global view keep every name.
+    expect((await ctx.skills.list({ scope: scopeOf(sibling.ctx) })).map(skill => skill.name))
+      .toEqual(['global-a', 'global-b'])
+    expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['global-a', 'global-b'])
+    await sibling.dispose()
+    await preset.dispose()
+  })
+
+  it('masks names a nested agent scope inherits from an ancestor layer', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([memorySkill('global-skill', 'Global', 10)]))
+    const preset = createScope(ctx, { preset: 'ancestor' })
+    scopedSkills(preset.ctx).register({
+      name: 'preset-skill',
+      description: 'Preset',
+      source: 'preset',
+      content: 'Preset body.',
+    })
+    const agentKey = {}
+    const agent = createScope(ctx, agentKey, { parent: scopeOf(preset.ctx)! })
+    scopedSkills(agent.ctx).restrict({ deny: ['preset-skill'] })
+
+    expect((await ctx.skills.list({ scope: agentKey })).map(skill => skill.name)).toEqual(['global-skill'])
+    // The ancestor keeps its whole catalog: a nested scope's filter is its own.
+    expect((await ctx.skills.list({ scope: scopeOf(preset.ctx) })).map(skill => skill.name))
+      .toEqual(['global-skill', 'preset-skill'])
+    await agent.dispose()
+    await preset.dispose()
+  })
+
+  it('composes restrictions by intersection and lifts each independently', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([
+      memorySkill('a-skill', 'A', 10),
+      memorySkill('b-skill', 'B', 10),
+      memorySkill('c-skill', 'C', 10),
+    ]))
+    const preset = createScope(ctx, { preset: 'intersection' })
+    const skills = scopedSkills(preset.ctx)
+    const scope = scopeOf(preset.ctx)
+    const liftAllow = skills.restrict({ allow: ['a-skill', 'b-skill'] })
+    skills.restrict({ deny: ['b-skill'] })
+
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['a-skill'])
+    liftAllow()
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['a-skill', 'c-skill'])
+    await preset.dispose()
+  })
+
+  it('compiles the readonly filter values at registration', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([
+      memorySkill('a-skill', 'A', 10),
+      memorySkill('b-skill', 'B', 10),
+    ]))
+    const preset = createScope(ctx, { preset: 'compiled' })
+    const filter = { deny: ['a-skill'] }
+    scopedSkills(preset.ctx).restrict(filter)
+    filter.deny.push('b-skill')
+
+    expect((await ctx.skills.list({ scope: scopeOf(preset.ctx) })).map(skill => skill.name)).toEqual(['b-skill'])
+    await preset.dispose()
+  })
+
+  it('masks every inherited name for an empty allow list while keeping own registrations', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([memorySkill('global-a', 'Global A', 10)]))
+    const preset = createScope(ctx, { preset: 'empty-allow' })
+    const skills = scopedSkills(preset.ctx)
+    skills.register({ name: 'preset-skill', description: 'Preset', source: 'preset', content: 'Preset body.' })
+    skills.restrict({ allow: [] })
+    const scope = scopeOf(preset.ctx)
+
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['preset-skill'])
+    expect(await ctx.skills.get('global-a', { scope })).toBeUndefined()
+    await preset.dispose()
+  })
+
+  it('leaves a deny that matches nothing inert while the restriction stays live', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([memorySkill('global-a', 'Global A', 10)]))
+    const preset = createScope(ctx, { preset: 'absent-deny' })
+    const scope = scopeOf(preset.ctx)
+    scopedSkills(preset.ctx).restrict({ deny: ['absent-skill'] })
+
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['global-a'])
+    // The restriction is registered, not skipped: a later name matches it.
+    ctx.skills.register({ name: 'absent-skill', description: 'Late', source: 'runtime', content: 'Late body.' })
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['global-a'])
+    await preset.dispose()
+  })
+
+  it('fails loud on an unscoped call, an empty filter, and invalid skill names', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const preset = createScope(ctx, { preset: 'fail-loud' })
+    const skills = scopedSkills(preset.ctx)
+
+    expect(() => ctx.skills.restrict({ deny: ['global-a'] })).toThrow(/requires a scoped context/)
+    expect(() => skills.restrict({})).toThrow(/no-op/)
+    expect(() => skills.restrict({ allow: ['Bad_Name'] })).toThrow('skills.restrict() names invalid skill "Bad_Name"')
+    expect(() => skills.restrict({ deny: ['Bad_Name'] })).toThrow('skills.restrict() names invalid skill "Bad_Name"')
+    await preset.dispose()
+  })
+
+  it('keeps a live restriction after the layer loses its last provider', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([
+      memorySkill('global-a', 'Global A', 10),
+      memorySkill('global-b', 'Global B', 10),
+    ]))
+    const preset = createScope(ctx, { preset: 'reclaim' })
+    const skills = scopedSkills(preset.ctx)
+    const scope = scopeOf(preset.ctx)
+    const disposeProvider = skills.registerProvider(() => new MemoryProvider([memorySkill('preset-only', 'P', 100)]))
+    skills.restrict({ allow: ['global-a'] })
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['global-a', 'preset-only'])
+
+    // A layer whose only remaining contribution is a restriction must not be
+    // reclaimed as empty, which would silently drop the allow list.
+    disposeProvider()
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['global-a'])
+    await preset.dispose()
+  })
+
+  it('invalidates the completed catalog when a restriction is applied and lifted', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const provider = new MemoryProvider([
+      memorySkill('global-a', 'Global A', 10),
+      memorySkill('global-b', 'Global B', 10),
+    ])
+    registerProvider(ctx, provider)
+    const preset = createScope(ctx, { preset: 'restriction-invalidation' })
+    const skills = scopedSkills(preset.ctx)
+    const scope = scopeOf(preset.ctx)
+    let changes = 0
+    ctx.on('skills/change', () => { changes += 1 })
+
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['global-a', 'global-b'])
+    expect(provider.listCalls).toBe(1)
+    const notified = changes
+    const lift = skills.restrict({ deny: ['global-b'] })
+    expect(changes).toBe(notified + 1)
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['global-a'])
+    expect(provider.listCalls).toBe(2)
+    lift()
+    expect(changes).toBe(notified + 2)
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['global-a', 'global-b'])
+    expect(provider.listCalls).toBe(3)
+    await preset.dispose()
+  })
+})
+
+describe('SkillViewOptions audience', () => {
+  it('serves the unrestricted catalog to user reads and the masked one to model reads', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([
+      memorySkill('model-skill', 'Model', 10),
+      memorySkill('hidden-skill', 'Hidden', 10),
+    ]))
+    const preset = createScope(ctx, { preset: 'audience' })
+    const scope = scopeOf(preset.ctx)
+    scopedSkills(preset.ctx).restrict({ allow: ['model-skill'] })
+
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['model-skill'])
+    expect((await ctx.skills.list({ scope, audience: 'model' })).map(skill => skill.name)).toEqual(['model-skill'])
+    expect((await ctx.skills.snapshot({ scope, audience: 'user' })).skills.map(skill => skill.name))
+      .toEqual(['hidden-skill', 'model-skill'])
+    expect((await ctx.skills.get('hidden-skill', { scope, audience: 'user' }))?.content).toBe('hidden-skill body.')
+    expect(await ctx.skills.get('hidden-skill', { scope })).toBeUndefined()
+    await preset.dispose()
+  })
+
+  it('keeps the model and user catalogs in separate collect caches', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const provider = new MemoryProvider([
+      memorySkill('model-skill', 'Model', 10),
+      memorySkill('hidden-skill', 'Hidden', 10),
+    ])
+    registerProvider(ctx, provider)
+    const preset = createScope(ctx, { preset: 'audience-cache' })
+    const scope = scopeOf(preset.ctx)
+    scopedSkills(preset.ctx).restrict({ allow: ['model-skill'] })
+
+    // A human read first must not leave the unrestricted catalog for the model.
+    expect((await ctx.skills.list({ scope, audience: 'user' })).map(skill => skill.name))
+      .toEqual(['hidden-skill', 'model-skill'])
+    expect((await ctx.skills.list({ scope })).map(skill => skill.name)).toEqual(['model-skill'])
+    // And the cached model catalog must not mask a later human read.
+    expect((await ctx.skills.list({ scope, audience: 'user' })).map(skill => skill.name))
+      .toEqual(['hidden-skill', 'model-skill'])
+    expect(provider.listCalls).toBe(2)
+    await preset.dispose()
+  })
+})
