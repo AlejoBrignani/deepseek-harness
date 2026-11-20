@@ -198,8 +198,8 @@
   en: 1144311a583f39a7
   zh: 1144311a583f39a7
 /session-persistence-event-catalog/events/skill/skill-selection-log-only:
-  en: 11fddf6177413c21
-  zh: 69446be9db2194c1
+  en: 17c217862875b727
+  zh: f6b0caecc78cbfe2
 /session-persistence-event-catalog/events/step:
   en: bd0dcbbc352b771a
   zh: bd0dcbbc352b771a
@@ -1983,8 +1983,8 @@
   en: 2addfe1683d8d9e9
   zh: 04a95f0e2d1e5784
 /session-persistence-event-catalog/resolved-persistence-types/skills-source:
-  en: d3ced78d2d8ca41d
-  zh: da461e892365a512
+  en: 0d34ec450027d49d
+  zh: 190db02c91c7b553
 /session-persistence-event-catalog/resolved-persistence-types/step-stream-turn:
   en: 59f11c6d124335cb
   zh: 5bbdd6c88612fcff

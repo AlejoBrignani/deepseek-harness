@@ -923,7 +923,7 @@ Source: [`packages/session/session-log-deepseek/src/types.ts:96`](../packages/se
 }
 ```
 
-Source: [`packages/skill/skill/src/session.ts:34`](../packages/skill/skill/src/session.ts)
+Source: [`packages/skill/skill/src/session.ts:38`](../packages/skill/skill/src/session.ts)
 
 ### `step/*`
 
@@ -8178,7 +8178,7 @@ Sources: [`packages/compaction/compaction/src/types.ts:82`](../packages/compacti
 
 SHA-256: `3a40a15f9611ebf72c126533d3762f53964c85cadd389cee182b64ad81aa6b6b`
 
-Sources: [`packages/skill/skill/src/session.ts:34`](../packages/skill/skill/src/session.ts)
+Sources: [`packages/skill/skill/src/session.ts:38`](../packages/skill/skill/src/session.ts)
 
 | Property | Presence | Type |
 |---|---|---|

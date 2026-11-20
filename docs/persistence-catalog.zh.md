@@ -925,7 +925,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 }
 ```
 
-来源：[`packages/skill/skill/src/session.ts:34`](../packages/skill/skill/src/session.ts)
+来源：[`packages/skill/skill/src/session.ts:38`](../packages/skill/skill/src/session.ts)
 
 ### `step/*`
 
@@ -8180,7 +8180,7 @@ SHA-256: `5dd766ccd1702a1142ad8b4bd44f2242f8e8a6752669ad3de0a5d224329b1438`
 
 SHA-256: `3a40a15f9611ebf72c126533d3762f53964c85cadd389cee182b64ad81aa6b6b`
 
-来源：[`packages/skill/skill/src/session.ts:34`](../packages/skill/skill/src/session.ts)
+来源：[`packages/skill/skill/src/session.ts:38`](../packages/skill/skill/src/session.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|

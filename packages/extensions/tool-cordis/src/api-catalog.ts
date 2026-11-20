@@ -3435,10 +3435,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context\'s scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset\'s standing composition lands in that preset\'s layer. A read merges the global layer with the viewing scope\'s chain — the nearest layer\'s entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. A scope restricts the names it inherits for model-facing reads through SkillRegistry.restrict, the masking operation the tools registry established. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.',
     methods: [
       {
-        signature: 'selectionFor(session: Session): readonly string[] | undefined',
-        description: 'Read the skill selection a Session committed to its log, without activating an Agent for it. An empty result means the Session committed no selection; the registry reports that fact and leaves the policy an empty selection implies to its consumers.',
+        signature: 'selectionFor(session: Session): readonly string[] | null | undefined',
+        description: 'Read the skill selection a Session committed to its log, without activating an Agent for it. The three answers are different facts: `null` says the Session never committed a selection, which is the one case a deployment default may answer for; an empty list says it committed an empty selection, which is a decision of its own; `undefined` says the composition mounts no projection registry to fold the log with. The registry reports them and leaves the policy to its consumers.',
         parameters: [{ name: 'session', description: 'Session whose committed selection is read.' }],
-        returns: 'the selected skill names, or `undefined` when the composition mounts no projection registry to fold the log with.',
+        returns: 'the selected skill names, `null` when the Session never committed a selection, or `undefined` when the composition mounts no projection registry to fold the log with.',
       },
       {
         signature: 'registerProvider(create: (control: SkillProviderControl) => SkillProvider): () => void',
