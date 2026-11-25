@@ -8,6 +8,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent, AgentFactory } from '@deepseek-ai/dsh-agent'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
+import type { PresetAudience } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import SessionStore, { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -50,6 +51,8 @@ interface HarnessOptions {
   readonly locked?: ReadonlySet<SessionId>
   /** Declared presets whose activation failed. */
   readonly broken?: ReadonlySet<string>
+  /** Declared presets only the model may select. */
+  readonly modelOnly?: ReadonlySet<string>
   /** Requested presets whose resolution waits for the paired promise. */
   readonly resolving?: ReadonlyMap<string, Promise<void>>
   /** Workspace placement served to `workspaceId` requests. */
@@ -87,23 +90,36 @@ async function harness(options: HarnessOptions = {}) {
       }
       return wanted
     }
+    const audienceOf = (id: string): readonly PresetAudience[] =>
+      options.modelOnly?.has(id) === true ? ['model'] : ['user', 'model']
+    /** Commit one composition change, whichever entry point admitted it. */
+    const switchTo = async (agent: Agent, agentPreset: string): Promise<string> => {
+      usable(agentPreset)
+      if (options.locked?.has(agent.id) === true) {
+        throw new RemoteError('agent-preset/locked', 'This session has already started', {
+          sessionId: agent.id, agentPreset,
+        })
+      }
+      selections.push({ sessionId: agent.id, agentPreset })
+      agent.session.append('agent-preset/selected', { agentPreset })
+      return agentPreset
+    }
     ctx.provide('agentPresets', {
       defaultId: presets[0],
       presetForSession: (session: Session) => preset.stateOf(session),
       resolve: (id?: string) => Promise.resolve(id === undefined ? undefined : options.resolving?.get(id))
-        .then(() => ({ id: known(id) })),
-      mount: (_ctx: Context, id?: string) => Promise.resolve().then(() => ({ id: usable(id) })),
+        .then(() => ({ id: known(id), audience: audienceOf(known(id)) })),
+      mount: (_ctx: Context, id?: string) => Promise.resolve().then(() => ({ id: usable(id), audience: audienceOf(usable(id)) })),
+      // Mirrors the registry: a person's selection answers to the audience
+      // rule, a carried composition does not.
       select: async (agent: Agent, agentPreset: string) => {
-        usable(agentPreset)
-        if (options.locked?.has(agent.id) === true) {
-          throw new RemoteError('agent-preset/locked', 'This session has already started', {
-            sessionId: agent.id, agentPreset,
-          })
+        if (!audienceOf(known(agentPreset)).includes('user')) {
+          const reason = `Agent preset "${agentPreset}" is not selectable by a user (audience: model)`
+          throw new RemoteError('agent-preset/invalid', reason, { agentPreset, reason })
         }
-        selections.push({ sessionId: agent.id, agentPreset })
-        agent.session.append('agent-preset/selected', { agentPreset })
-        return agentPreset
+        return await switchTo(agent, agentPreset)
       },
+      selectCarried: switchTo,
     } as never)
   }
   const stored = options.stored ?? new Map<SessionId, StoredSession>()
@@ -237,6 +253,32 @@ describe('session.create Agent preset identity', () => {
 
     expect(ctx.sessions.get(SessionId('s6'))?.header.agentPreset).toBeUndefined()
   })
+
+  it('rejects a model-only preset a caller names for a new Session', async () => {
+    const { ctx, remote } = await harness({ presets: ['standard', 'specialist'], modelOnly: new Set(['specialist']) })
+
+    const response = await remote.create({ agentPreset: 'specialist' })
+
+    expect(response).toMatchObject({ ok: false, error: { code: 'agent-preset/invalid' } })
+    expect(ctx.agents.list()).toEqual([])
+  })
+
+  it('creates a new Session under a preset a person may select', async () => {
+    const { ctx, remote } = await harness({ presets: ['standard', 'specialist'], modelOnly: new Set(['specialist']) })
+
+    const created = await remote.create({ agentPreset: 'standard' })
+
+    expect(created).toMatchObject({ ok: true, value: { agentPreset: 'standard' } })
+    expect(ctx.agents.list()).toHaveLength(1)
+  })
+
+  it('keeps a configured model-only default: it is the deployment composition, not a caller choice', async () => {
+    const { remote } = await harness({ presets: ['specialist', 'standard'], modelOnly: new Set(['specialist']) })
+
+    const created = await remote.create({})
+
+    expect(created).toMatchObject({ ok: true, value: { agentPreset: 'specialist' } })
+  })
 })
 
 describe('session.create reuse of a live blank Session', () => {
@@ -270,6 +312,72 @@ describe('session.create reuse of a live blank Session', () => {
 
     expect(reused).toMatchObject({ ok: true, value: { sessionId: 'draft', agentPreset: 'minimal' } })
     expect(selections).toEqual([])
+  })
+
+  it('rejects a model-only preset a caller names for a live blank Session', async () => {
+    const { ctx, remote, presetOf } = await harness({
+      presets: ['standard', 'specialist'], modelOnly: new Set(['specialist']),
+    })
+    await remote.create({ sessionId: SessionId('specialist-draft'), agentPreset: 'standard' })
+    ctx.sessions.get(SessionId('specialist-draft'))?.append('agent-preset/selected', { agentPreset: 'specialist' })
+
+    const response = await remote.create({ sessionId: SessionId('specialist-draft'), agentPreset: 'specialist' })
+
+    // Naming the preset is a person choosing this conversation's composition,
+    // whichever path of the creation funnel serves it.
+    expect(response).toMatchObject({ ok: false, error: { code: 'agent-preset/invalid' } })
+    expect(presetOf(SessionId('specialist-draft'))).toBe('specialist')
+  })
+
+  it('reuses a live blank Session that already runs a model-only preset when no preset is named', async () => {
+    const { ctx, remote, presetOf } = await harness({
+      presets: ['standard', 'specialist'], modelOnly: new Set(['specialist']),
+    })
+    await remote.create({ sessionId: SessionId('specialist-draft'), agentPreset: 'standard' })
+    ctx.sessions.get(SessionId('specialist-draft'))?.append('agent-preset/selected', { agentPreset: 'specialist' })
+
+    const reused = await remote.create({ sessionId: SessionId('specialist-draft') })
+
+    // The caller names no composition, so the deployment default applies: the
+    // audience rule only governs what a person asks for.
+    expect(reused).toMatchObject({ ok: true, value: { sessionId: 'specialist-draft', agentPreset: 'standard' } })
+    expect(presetOf(SessionId('specialist-draft'))).toBe('standard')
+  })
+
+  it('creates a Session carrying a model-only preset a person may not choose', async () => {
+    const { ctx, remote } = await harness({ presets: ['standard', 'specialist'], modelOnly: new Set(['specialist']) })
+
+    const created = await remote.createCarried({ sessionId: SessionId('carried'), agentPreset: 'specialist' })
+
+    expect(created).toMatchObject({ ok: true, value: { agentPreset: 'specialist' } })
+    expect(ctx.sessions.get(SessionId('carried'))?.header.agentPreset).toBe('specialist')
+  })
+
+  it('recomposes a live blank Session under a carried model-only preset', async () => {
+    const { remote, presetOf, selections } = await harness({
+      presets: ['standard', 'specialist'], modelOnly: new Set(['specialist']),
+    })
+    await remote.create({ sessionId: SessionId('carried-draft'), agentPreset: 'standard' })
+
+    const carried = await remote.createCarried({ sessionId: SessionId('carried-draft'), agentPreset: 'specialist' })
+
+    expect(carried).toMatchObject({ ok: true, value: { sessionId: 'carried-draft', agentPreset: 'specialist' } })
+    expect(presetOf(SessionId('carried-draft'))).toBe('specialist')
+    expect(selections).toEqual([{ sessionId: 'carried-draft', agentPreset: 'specialist' }])
+  })
+
+  it('reuses a live blank Session under a model-only deployment default when no preset is named', async () => {
+    const { remote, presetOf } = await harness({
+      presets: ['specialist', 'standard'], modelOnly: new Set(['specialist']),
+    })
+    await remote.create({ sessionId: SessionId('default-draft'), agentPreset: 'standard' })
+
+    // Nobody is choosing, so the live path must reach the same default the cold
+    // path already accepted instead of refusing this Session.
+    const reused = await remote.create({ sessionId: SessionId('default-draft') })
+
+    expect(reused).toMatchObject({ ok: true, value: { sessionId: 'default-draft', agentPreset: 'specialist' } })
+    expect(presetOf(SessionId('default-draft'))).toBe('specialist')
   })
 
   it('validates the requested preset before touching the blank Session', async () => {
@@ -497,6 +605,40 @@ describe('session.create reuse of a stored blank Session', () => {
     expect(reused).toMatchObject({ ok: true, value: { sessionId: 'restored-draft', agentPreset: 'minimal' } })
     expect(presetOf(draft)).toBe('minimal')
     expect(selectedEvents(draft)).toEqual([{ agentPreset: 'minimal' }])
+  })
+
+  it('rejects the model-only preset a caller names for a stored Session', async () => {
+    const draft = SessionId('specialist-draft')
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-preset-stored-')))
+    tempDirs.push(cwd)
+    const { remote, resumed, presetOf } = await harness({
+      presets: ['standard', 'specialist'],
+      modelOnly: new Set(['specialist']),
+      stored: new Map([[draft, { header: storedHeader(draft, cwd, { agentPreset: 'specialist' }), events: [modelSelection(0)] }]]),
+    })
+
+    const response = await remote.create({ sessionId: draft, cwd, agentPreset: 'specialist' })
+
+    expect(response).toMatchObject({ ok: false, error: { code: 'agent-preset/invalid' } })
+    expect(resumed).toEqual([])
+    expect(presetOf(draft)).toBeUndefined()
+  })
+
+  it('reopens a stored Session that records a model-only preset when no preset is named', async () => {
+    const draft = SessionId('specialist-draft')
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-session-preset-stored-')))
+    tempDirs.push(cwd)
+    const { remote, resumed } = await harness({
+      presets: ['standard', 'specialist'],
+      modelOnly: new Set(['specialist']),
+      stored: new Map([[draft, { header: storedHeader(draft, cwd, { agentPreset: 'specialist' }), events: [modelSelection(0)] }]]),
+    })
+
+    // A child Session that ran a specialist preset has to reopen.
+    const reused = await remote.create({ sessionId: draft, cwd })
+
+    expect(reused).toMatchObject({ ok: true, value: { sessionId: 'specialist-draft' } })
+    expect(resumed).toEqual(['specialist-draft'])
   })
 
   it('rejects a named preset that is no longer declared without resuming the Session', async () => {

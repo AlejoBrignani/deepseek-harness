@@ -220,16 +220,23 @@ export class ApiSessionAgentController {
    * arrival order, including their preset resolution, and check the named
    * Session's directory and ownership before resolving the preset.
    * @param request - optional Session to reuse, directory, preset, and placement rule.
+   * @param carried - true when a mechanism reproduces a composition instead of a
+   *   person choosing one; a carried preset is exempt from the audience rule.
    * @returns the reused or created Session and the preset it ran when this request finished.
    * @throws ApiSessionCwdConflict when the named Session belongs to another directory.
    * @throws ApiSessionSubagentOwnership when subagent routing owns the named Session.
-   * @throws RemoteError `agent-preset/not-found` or `agent-preset/invalid` for the requested or default preset.
+   * @throws RemoteError `agent-preset/not-found` or `agent-preset/invalid` for the requested or default preset,
+   *   the latter also when a person names a preset no person may select, on any path of this creation funnel.
    * @throws ApiSessionPresetConflict when no roster is composed and the request names a preset for a reused Session.
    */
-  async createSession(request: ApiSessionCreateRequest): Promise<ApiSessionCreated> {
+  async createSession(request: ApiSessionCreateRequest, carried = false): Promise<ApiSessionCreated> {
     const named = request.sessionId
-    if (named === undefined) return this.created(await this.createMinted(request.cwd, await this.composeAgent(request.agentPreset)))
-    return this.inOrder(named, async () => this.created(await this.claim(named, request)))
+    if (named === undefined) {
+      const composition = await this.composeAgent(request.agentPreset,
+        { requireUserAudience: request.agentPreset !== undefined && !carried })
+      return this.created(await this.createMinted(request.cwd, composition))
+    }
+    return this.inOrder(named, async () => this.created(await this.claim(named, request, carried)))
   }
 
   /**
@@ -256,14 +263,29 @@ export class ApiSessionAgentController {
   /**
    * Resolve the preset id and pre-publication Agent setup for a create or resume.
    * @param presetId - requested preset or the configured default when omitted.
+   * @param options - `requireUserAudience` rejects a requested preset no person
+   *   may select. The conversation-creation funnel sets it; resuming or forking
+   *   an existing Session composes whatever that Session already records.
    * @returns the resolved preset identity and Agent setup callback.
+   * @throws RemoteError `agent-preset/invalid` when `requireUserAudience` holds
+   *   and the requested preset declares no `user` audience.
    */
-  async composeAgent(presetId: string | undefined): Promise<ApiSessionComposition> {
+  async composeAgent(
+    presetId: string | undefined,
+    options: { readonly requireUserAudience?: boolean } = {},
+  ): Promise<ApiSessionComposition> {
     const presets = this.ctx.get('agentPresets')
     if (presets === undefined) {
       return { setup: (agentCtx) => { installModelSelection(agentCtx) } }
     }
-    const resolvedId = (await presets.resolve(presetId)).id
+    const resolved = await presets.resolve(presetId)
+    const resolvedId = resolved.id
+    // The configured default is the deployment's own composition, so only a
+    // caller-named preset answers to the audience rule here.
+    if (presetId !== undefined && options.requireUserAudience === true && !resolved.audience.includes('user')) {
+      const reason = `Agent preset "${resolvedId}" is not selectable by a user (audience: ${resolved.audience.join(', ')})`
+      throw new RemoteError('agent-preset/invalid', reason, { agentPreset: resolvedId, reason })
+    }
     return {
       agentPreset: resolvedId,
       setup: async (agentCtx) => {
@@ -328,8 +350,19 @@ export class ApiSessionAgentController {
     }
   }
 
-  /** @returns the reused Session, a new Session under `sessionId` when none is stored, or a new Session under a minted identity. */
-  private async claim(sessionId: SessionId, request: ApiSessionCreateRequest): Promise<Agent> {
+  /**
+   * Answer one request for an identity that may already be stored or live.
+   *
+   * Every path here starts or adopts the conversation the request asks for, so
+   * a caller-named preset answers to the audience rule wherever this composes
+   * it; the recursion below re-derives the rule from the same request.
+   * @param sessionId - identity the request names.
+   * @param request - the caller's creation request.
+   * @param carried - true when a mechanism reproduces a composition instead of a person choosing one.
+   * @returns the reused Session, a new Session under `sessionId` when none is stored, or a new Session under a minted identity.
+   */
+  private async claim(sessionId: SessionId, request: ApiSessionCreateRequest, carried: boolean): Promise<Agent> {
+    const options = { requireUserAudience: request.agentPreset !== undefined && !carried }
     const attached = this.ctx.sessions.get(sessionId)
     const live = this.ctx.agents.get(sessionId)
     if (attached !== undefined && hasApiSessionSubagentOwner(attached)) {
@@ -339,15 +372,15 @@ export class ApiSessionAgentController {
       if (live.session.header.cwd !== request.cwd) {
         throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd)
       }
-      const composition = await this.composeAgent(request.agentPreset)
-      return await this.reuseLive(live, request, composition) ?? this.createMinted(request.cwd, composition)
+      const composition = await this.composeAgent(request.agentPreset, options)
+      return await this.reuseLive(live, request, composition, carried) ?? this.createMinted(request.cwd, composition)
     }
     let observation: SessionObservation
     try {
       observation = await this.ctx.sessionQuery.observeSession(sessionId)
     } catch (error: unknown) {
       if (!(error instanceof SessionQueryError) || error.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error
-      return this.createAgent(sessionId, request.cwd, await this.composeAgent(request.agentPreset))
+      return this.createAgent(sessionId, request.cwd, await this.composeAgent(request.agentPreset, options))
     }
     let reusable: boolean
     {
@@ -360,7 +393,7 @@ export class ApiSessionAgentController {
       }
       reusable = request.reusable(sessionId) && !observed.events.some(event => event.type === 'turn/start')
     }
-    const composition = await this.composeAgent(request.agentPreset)
+    const composition = await this.composeAgent(request.agentPreset, options)
     if (!reusable) return this.createMinted(request.cwd, composition)
     this.assertPresetApplicable(sessionId, request.agentPreset)
     try {
@@ -375,7 +408,7 @@ export class ApiSessionAgentController {
       // Another resume in this process may hold the writer for the Agent it published.
       return this.ctx.agents.get(sessionId) === undefined
         ? this.createMinted(request.cwd, composition)
-        : this.claim(sessionId, request)
+        : this.claim(sessionId, request, carried)
     }
   }
 
@@ -384,6 +417,7 @@ export class ApiSessionAgentController {
     live: Agent,
     request: ApiSessionCreateRequest,
     composition: ApiSessionComposition,
+    carried: boolean,
   ): Promise<Agent | undefined> {
     if (!request.reusable(live.id) || !this.isBlank(live.session)) return undefined
     this.assertPresetApplicable(live.id, request.agentPreset)
@@ -392,7 +426,11 @@ export class ApiSessionAgentController {
     const target = composition.agentPreset
     if (presets === undefined || target === undefined || target === current) return live
     try {
-      await presets.select(live, target)
+      // A person choosing an id answers to the audience rule; a carried
+      // composition, or a request naming none, does not.
+      await (carried || request.agentPreset === undefined
+        ? presets.selectCarried(live, target)
+        : presets.select(live, target))
     } catch (error: unknown) {
       if (remoteErrorOf(error)?.code !== 'agent-preset/locked') throw error
       return undefined

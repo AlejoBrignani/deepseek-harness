@@ -354,11 +354,17 @@ function remoteResult<T>(
     }))
 }
 
+/** The Session Controller entry points the wire does not expose; a test calls them directly. */
+export interface TestSessionControllerEntries {
+  /** Reproduce a carried composition; this is not a Remote endpoint. */
+  createCarried(request: SessionCreateRequest): Promise<RemoteResult<SessionCreateValue>>
+}
+
 /** Build the generated Session Remote's unary result semantics without a carrier. */
 export async function createSessionTestRemote(
   ctx: Context,
   defaults: TestSessionRemoteDefaults,
-): Promise<TestSessionRemote> {
+): Promise<TestSessionRemote & TestSessionControllerEntries> {
   const direct = await createSessionTestController(ctx, defaults)
   return {
     workspacePathApplications: (request, signal = new AbortController().signal) => remoteResult(
@@ -374,6 +380,7 @@ export async function createSessionTestRemote(
       signal,
     ),
     create: request => remoteResult(() => direct.create(request)),
+    createCarried: request => remoteResult(() => direct.createCarried(request)),
     selectModel: request => remoteResult(() => direct.selectModel(request)),
     modelCatalog: () => remoteResult(() => direct.modelCatalog()),
     rename: request => remoteResult(() => direct.rename(request)),
