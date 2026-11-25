@@ -10,8 +10,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ToolActivationContext, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { AgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import {
@@ -28,7 +29,10 @@ import {
 } from './model-selection.ts'
 import type { DelegationModelRequest } from './model-selection.ts'
 import { registerListSubagentModels } from './list-models.ts'
-import { SubagentPresetSelection, type PresetSelectionConfig, type PresetSelectionRequest } from './preset-selection.ts'
+import {
+  SubagentPresetSelection, type DelegationAdmission, type PresetSelectionConfig, type PresetSelectionRequest,
+} from './preset-selection.ts'
+import { delegationOffer, effectiveDelegation } from './delegation-policy.ts'
 import {
   subagentModelSelectionProjectionDefinition,
   subagentModelSelectionPolicy,
@@ -156,6 +160,21 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   if (presets.configured && ctx.get('agentPresets') === undefined) {
     throw new Error('tool-subagent: agent preset selection requires the agent-presets service')
   }
+  // The ceiling is the configured allowlist, or the single configured default.
+  // The roster is read per call: presets may register after this plugin, and a
+  // settled ceiling may still name ids the roster refuses.
+  const ceiling = presets.choices ?? (config.agentPreset === undefined ? [] : [config.agentPreset])
+  let reportedUnusable = false
+  const admissionFor = (session: Session): DelegationAdmission => {
+    const agentPresets = ctx.get('agentPresets')
+    const offer = delegationOffer(ceiling, agentPresets?.delegationMenu() ?? [])
+    if (!reportedUnusable && offer.unusable.length > 0) {
+      reportedUnusable = true
+      ctx.logger.warn(`tool-subagent: configured agent preset(s) ${offer.unusable.join(', ')} cannot be delegated: the roster declares no such preset, or declares it without a "model" audience`)
+    }
+    const selection = agentPresets?.delegationFor(session) ?? null
+    return { effective: effectiveDelegation(offer, selection), narrowed: selection !== null }
+  }
   // Direct apply() bypasses Schemastery's numeric constraints. A direct-apply
   // omission stays capless (the schema default only runs through the loader).
   if (config.maxDepth !== 'provider-managed') assertSubagentMaxDepth(config.maxDepth)
@@ -280,7 +299,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
         const routes = subagentModelSelectionPolicy(subagentModelSelectionProjectionHandle, parent.session)
         const modelSelectionPolicy = routes === undefined ? undefined : { routes }
-        const agentPreset = presets.resolve(args as PresetSelectionRequest)
+        const agentPreset = presets.resolve(args as PresetSelectionRequest, admissionFor(parent.session))
         const modelRequest = args as DelegationModelRequest
         const parentOptions = parentAgentOptionsForDelegation(parent)
         const requiresRoutePreflight = hasDelegationModelRequest(modelRequest)
@@ -335,7 +354,17 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       },
     })
     const disposeTool = ctx.effect(() => {
-      const unregister = ctx.tools.register(definition)
+      // The tool disappears only while the Session's own selection leaves no
+      // effective id — the committed-empty list included. A session that never
+      // chose, or a ceiling the roster refuses, keeps the tool declared so its
+      // invocation reports the ids instead of an absence. An unconfigured
+      // instance keeps today's always-visible behavior.
+      const unregister = ctx.tools.register(definition, presets.configured
+        ? { when: (activation: ToolActivationContext) => {
+          const admission = admissionFor(activation.agent.session)
+          return !admission.narrowed || admission.effective.length > 0
+        } }
+        : {})
       delegationTools.add(definition)
       return () => {
         delegationTools.delete(definition)

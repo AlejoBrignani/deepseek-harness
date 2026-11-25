@@ -9,6 +9,14 @@ export interface PresetSelectionConfig {
   allowedAgentPresets?: string[] | undefined
 }
 
+/** One Session's delegation admission for a tool instance. */
+export interface DelegationAdmission {
+  /** Preset ids the model may name for this Session. */
+  readonly effective: readonly string[]
+  /** Whether the Session committed its own narrowing selection. */
+  readonly narrowed: boolean
+}
+
 /** Untrusted preset selection from model/tool JSON. */
 export interface PresetSelectionRequest {
   readonly agent_preset?: unknown
@@ -56,16 +64,32 @@ export class SubagentPresetSelection {
   }
 
   /**
-   * Validate model input and apply the deployment default.
+   * Validate model input against the calling Session's admission and apply the
+   * deployment default.
    * @param request - Model-supplied tool arguments.
+   * @param admission - Preset ids this Session may name, and whether the Session narrowed them itself.
    * @returns Selected preset id, or omission to inherit the parent.
    */
-  resolve(request: PresetSelectionRequest): string | undefined {
+  resolve(request: PresetSelectionRequest, admission: DelegationAdmission): string | undefined {
+    const { effective, narrowed } = admission
     const id = request.agent_preset
-    if (id === undefined) return this.config.agentPreset
+    if (id === undefined) {
+      const fallback = this.config.agentPreset
+      if (fallback === undefined) return undefined
+      if (effective.includes(fallback)) return fallback
+      const available = effective.length === 0
+        ? 'this session allows no delegable preset'
+        : `name one of: ${effective.join(', ')}`
+      throw new Error(narrowed
+        ? `configured agent preset "${fallback}" is not in this session's delegation selection; ${available}`
+        : `configured agent preset "${fallback}" is not delegable in this deployment; check the preset's audience and allowedAgentPresets`)
+    }
     if (this.choices === undefined) throw new Error('agent_preset selection is disabled for this tool instance')
-    if (typeof id !== 'string' || !this.choices.includes(id)) {
-      throw new Error(`agent_preset must be one of: ${this.choices.join(', ')}`)
+    if (typeof id !== 'string' || !effective.includes(id)) {
+      if (effective.length > 0) throw new Error(`agent_preset must be one of: ${effective.join(', ')}`)
+      throw new Error(narrowed
+        ? 'agent_preset is unavailable: this session allows no delegable preset'
+        : 'agent_preset is unavailable: none of the configured agent presets is delegable in this deployment')
     }
     return id
   }

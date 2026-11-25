@@ -116,14 +116,24 @@ export async function callSubagent(
   // exactOptionalPropertyTypes the key is omitted rather than set to undefined.
   const agent = 'agent' in over ? over.agent : setupAgents.get(ctx)
     ?? (await ctx.agents.create({ sessionId: SessionId(`tool-call-parent-${++setupAgentCounter}`) })).agent
-  return executeToolFixture(ctx, {
-    signal: testToolSignal,
-    callId: ToolCallId(`call-${++callCounter}`),
-    name: 'subagent',
-    arguments: args,
-    ...agent ? { agent } : {},
-    ...over.signal ? { signal: over.signal } : {},
+  // Mirror the agent loop: a step admission decides whether a conditional
+  // registration is callable at all.
+  const toolSet = agent === undefined ? undefined : await ctx.tools.resolve({
+    agent, modelSelection: { provider: 'test', model: 'test' }, signal: testToolSignal,
   })
+  try {
+    return await executeToolFixture(ctx, {
+      signal: testToolSignal,
+      callId: ToolCallId(`call-${++callCounter}`),
+      name: 'subagent',
+      arguments: args,
+      ...agent ? { agent } : {},
+      ...toolSet === undefined ? {} : { toolSet },
+      ...over.signal ? { signal: over.signal } : {},
+    })
+  } finally {
+    toolSet?.dispose()
+  }
 }
 
 /** Join text blocks from one rendered tool result. */

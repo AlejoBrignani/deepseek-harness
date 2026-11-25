@@ -12,6 +12,7 @@ import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-test
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import SubagentRuntime, { applyChildComposition } from '@deepseek-ai/dsh-subagent'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
@@ -20,7 +21,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as tool from '../src/index.ts'
 import { SubagentPresetSelection } from '../src/preset-selection.ts'
 import { mountScriptedProvider, type Config as ProviderConfig } from './scripted-provider.ts'
-import { callSubagent, text } from './harness.ts'
+import { callSubagent, testToolSignal, text } from './harness.ts'
 
 const contexts: Context[] = []
 const roots: string[] = []
@@ -67,6 +68,18 @@ async function setup(config: Omit<tool.Config, 'provider'>, providerConfig: Part
 }
 
 const args = { description: 'review task', prompt: 'Review this change.' }
+
+/** Tool names the given Agent's next step would declare, after its registration conditions run. */
+async function stepToolNames(ctx: Context, agent: Agent): Promise<string[]> {
+  const toolSet = await ctx.tools.resolve({
+    agent, modelSelection: { provider: 'test', model: 'test' }, signal: testToolSignal,
+  })
+  try {
+    return ctx.tools.schemas(agent, toolSet).map(schema => schema.name)
+  } finally {
+    toolSet.dispose()
+  }
+}
 
 describe('spawn preset selection', () => {
   it.each([false, true])('selects presets with modelSelection=%s and enforces route authorization', async (modelSelection) => {
@@ -134,8 +147,22 @@ describe('spawn preset selection', () => {
 
   it('rejects forced selection at the model JSON resolver', () => {
     const selection = new SubagentPresetSelection({ allowedAgentPresets: ['writer'] })
-    expect(() => selection.resolve({ agent_preset: 'unlisted' })).toThrow(/must be one of/)
-    expect(() => selection.resolve({ agent_preset: 1 })).toThrow(/must be one of/)
+    const narrowed = { effective: ['writer'], narrowed: true }
+    const open = { effective: ['writer'], narrowed: false }
+    expect(() => selection.resolve({ agent_preset: 'unlisted' }, narrowed)).toThrow(/must be one of: writer/)
+    expect(() => selection.resolve({ agent_preset: 1 }, narrowed)).toThrow(/must be one of: writer/)
+    expect(() => selection.resolve({ agent_preset: 'writer' }, { effective: [], narrowed: true }))
+      .toThrow(/this session allows no delegable preset/)
+    expect(() => selection.resolve({ agent_preset: 'writer' }, { effective: [], narrowed: false }))
+      .toThrow(/none of the configured agent presets is delegable/)
+    expect(selection.resolve({}, open)).toBeUndefined()
+
+    const configured = new SubagentPresetSelection({ agentPreset: 'writer' })
+    expect(() => configured.resolve({}, { effective: [], narrowed: true }))
+      .toThrow(/not in this session's delegation selection/)
+    expect(() => configured.resolve({}, { effective: [], narrowed: false }))
+      .toThrow(/not delegable in this deployment/)
+    expect(configured.resolve({}, open)).toBe('writer')
   })
 
   it('requires the preset service when selection is configured', async () => {
@@ -145,17 +172,24 @@ describe('spawn preset selection', () => {
   })
 
   it.each([
-    { config: { agentPreset: 'absent' }, selection: {} },
-    { config: { allowedAgentPresets: ['absent'] }, selection: { agent_preset: 'absent' } },
-  ])('reports a missing preset only when delegation uses it: %j', async ({ config, selection }) => {
-    const { ctx, provider } = await setup(config)
-    await provider.dispose()
-    await mountSpawn(ctx, 'custom-spawn')
+    { config: { agentPreset: 'absent' }, selection: {}, message: 'configured agent preset "absent" is not delegable in this deployment' },
+    { config: { allowedAgentPresets: ['absent'] }, selection: { agent_preset: 'absent' }, message: 'agent_preset is unavailable: none of the configured agent presets is delegable' },
+  ])('keeps delegation visible and reports an unusable preset on invocation: %j', async ({ config, selection, message }) => {
+    const { ctx, onStart } = await setup(config)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const parent = await ctx.agents.create({ sessionId: SessionId('missing-child-preset') })
     const sessions = ctx.sessions.list()
+
+    // The Session never narrowed its delegation, so the tool stays declared and
+    // the refusal names the ids instead of leaving a silent absence.
+    expect(await stepToolNames(ctx, parent.agent)).toContain('subagent')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0]?.[0])).toContain('absent')
+
     const result = await callSubagent(ctx, { ...args, ...selection }, { agent: parent.agent })
     expect(result.isError).toBe(true)
-    expect(text(result)).toContain('Unknown agent preset: absent')
+    expect(text(result)).toContain(message)
+    expect(onStart).not.toHaveBeenCalled()
     expect(ctx.agents.list()).toEqual([parent.agent])
     expect(ctx.sessions.list()).toEqual(sessions)
   })
@@ -354,9 +388,11 @@ describe('spawn preset selection', () => {
     await ctx.agentPresets.select(handle.agent, 'pending-reference')
     expect(ctx.tools.get('subagent', handle.agent)).toBe(definition)
     expect(ctx.agentPresets.presetForSession(handle.agent.session)).toBe('pending-reference')
+    // The configured reference is still outside the roster: the tool stays
+    // declared and the invocation names it instead of disappearing.
     const failed = await callSubagent(ctx, args, { agent: handle.agent })
     expect(failed.isError).toBe(true)
-    expect(text(failed)).toContain('Unknown agent preset: later')
+    expect(text(failed)).toContain('configured agent preset "later" is not delegable in this deployment')
 
     await ctx.agentPresets.register({ id: 'later', plugins: [] })
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('reviewed')]))
@@ -367,5 +403,81 @@ describe('spawn preset selection', () => {
     expect(text(retried)).toContain('started subagent')
     await ctx.subagents.waitForTreeWork(handle.agent)
     expect(ctx.tools.get('subagent', handle.agent)).toBe(definition)
+  })
+})
+
+describe('session delegation selection', () => {
+  it('denies a preset the session dropped and allows the ones it kept', async () => {
+    const { ctx, onStart } = await setup({ allowedAgentPresets: ['writer', 'reviewer'] })
+    const parent = await ctx.agents.create({ sessionId: SessionId('trimmed-selection') })
+    ctx.agentPresets.selectDelegation(parent.agent.session, ['writer'], 'user')
+
+    expect(await stepToolNames(ctx, parent.agent)).toContain('subagent')
+    expect((await callSubagent(ctx, { ...args, agent_preset: 'writer' }, { agent: parent.agent })).isError).not.toBe(true)
+    const denied = await callSubagent(ctx, { ...args, agent_preset: 'reviewer' }, { agent: parent.agent })
+    expect(denied.isError).toBe(true)
+    expect(text(denied)).toContain('agent_preset must be one of: writer')
+    expect(onStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes delegation when the session selected no preset', async () => {
+    const { ctx, onStart } = await setup({ allowedAgentPresets: ['writer', 'reviewer'] })
+    const parent = await ctx.agents.create({ sessionId: SessionId('closed-selection') })
+    ctx.agentPresets.selectDelegation(parent.agent.session, [], 'user')
+
+    expect(await stepToolNames(ctx, parent.agent)).not.toContain('subagent')
+    const result = await callSubagent(ctx, { ...args, agent_preset: 'writer' }, { agent: parent.agent })
+    expect(result.isError).toBe(true)
+    expect(onStart).not.toHaveBeenCalled()
+  })
+
+  it('hides delegation when the session selection leaves nothing in the ceiling', async () => {
+    const { ctx } = await setup({ allowedAgentPresets: ['writer'] })
+    const parent = await ctx.agents.create({ sessionId: SessionId('empty-effective') })
+    ctx.agentPresets.selectDelegation(parent.agent.session, ['reviewer'], 'user')
+
+    expect(await stepToolNames(ctx, parent.agent)).not.toContain('subagent')
+    const result = await callSubagent(ctx, { ...args, agent_preset: 'writer' }, { agent: parent.agent })
+    expect(result.isError).toBe(true)
+  })
+
+  it('offers the ceiling intersected with the menu to a session that never chose', async () => {
+    const { ctx, onStart } = await setup({ allowedAgentPresets: ['writer', 'reviewer', 'undeclared'] })
+    const parent = await ctx.agents.create({ sessionId: SessionId('uncommitted-selection') })
+
+    expect(await stepToolNames(ctx, parent.agent)).toContain('subagent')
+    expect((await callSubagent(ctx, { ...args, agent_preset: 'reviewer' }, { agent: parent.agent })).isError).not.toBe(true)
+    const refused = await callSubagent(ctx, { ...args, agent_preset: 'undeclared' }, { agent: parent.agent })
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain('agent_preset must be one of: writer, reviewer')
+    expect(onStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a configured preset the roster refuses once per instance', async () => {
+    const { ctx } = await setup({ allowedAgentPresets: ['writer', 'specialist'] })
+    await ctx.agentPresets.register({ id: 'specialist', audience: ['user'], plugins: [] })
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const parent = await ctx.agents.create({ sessionId: SessionId('refused-preset') })
+
+    expect(await stepToolNames(ctx, parent.agent)).toContain('subagent')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0]?.[0])).toContain('specialist')
+    expect(String(warn.mock.calls[0]?.[0])).toContain('"model" audience')
+
+    const refused = await callSubagent(ctx, { ...args, agent_preset: 'specialist' }, { agent: parent.agent })
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain('agent_preset must be one of: writer')
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses the configured default the session dropped, naming what it kept', async () => {
+    const { ctx, onStart } = await setup({ agentPreset: 'reviewer', allowedAgentPresets: ['writer', 'reviewer'] })
+    const parent = await ctx.agents.create({ sessionId: SessionId('dropped-default') })
+    ctx.agentPresets.selectDelegation(parent.agent.session, ['writer'], 'user')
+
+    const result = await callSubagent(ctx, args, { agent: parent.agent })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('configured agent preset "reviewer" is not in this session\'s delegation selection; name one of: writer')
+    expect(onStart).not.toHaveBeenCalled()
   })
 })

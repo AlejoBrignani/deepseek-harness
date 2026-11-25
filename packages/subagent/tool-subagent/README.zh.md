@@ -68,6 +68,12 @@ kind: "package-reference"
 
 设置 `agentPreset`，为每个子级指定默认的独立 preset。设置 `allowedAgentPresets`，允许模型通过 `agent_preset` 选择 id；没有此白名单时，模型不能覆盖配置中的选择。只有进程内 spawn 支持这些选项；fork 与外部后端会拒绝它们。
 
+`agent_preset` 参数公布配置的上限，即在每个 Session 中相同的枚举。工具定义的 `parameters` 是静态的，一份注册服务于共享同一 preset 代际的所有 Session，因此枚举无法跟随调用方 Session；会话已提交的委派选择在调用执行时生效。有效集合是该上限与注册表面向模型的菜单取交集，再由会话自身的选择收窄，并保持上限的顺序。
+
+拒绝信息会说明是哪个事实去掉了该 id。被会话选择收窄掉的 id 会说明该 preset 不在本会话的委派选择中；没有任何声明向模型提供的 id 会说明它在本部署中不可委派，并指向该 preset 的受众与 `allowedAgentPresets`。未自带选择的子级继承父级的选择，且只作为收窄，因此它指名的 preset 绝不会超过父级。
+
+只有当会话已提交的委派选择留不下任何有效 id 时，工具才隐藏：要么是它明确决定不委派给任何 preset，要么是所选 id 均不在上限提供之列。从未选择的会话，以及上限中的 id 全都不可用的部署，都会让工具保持可见，使调用点名这些 id，而不是遇到工具缺席。
+
 重复或空 preset id 在加载时被拒绝。调用启动子级时解析选中的 preset；未知或无法加载的 preset 返回出错的工具结果，不会启动子级。创建父 Agent 或切换其 preset 时不解析子级引用。两个选择字段都省略时，工具不要求 preset 服务。模型省略选择时使用配置的 `agentPreset`；若也没有默认值，则加入父方当前 preset 代际。任何显式 id 都挂载当前可用代际，即使与父方 id 相同。
 
 在 [preset 插件列表](../../preset/agent-preset-registry/README.zh.md)中配置 persona 与工具。包含 `persona` 或 `toolFilter` 的工具配置在加载时会报迁移错误。本地子级采用共享的 [preset 恢复规则](../subagent/README.zh.md#restoring-child-composition)。
@@ -139,7 +145,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-生成的默认 [`subagent` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-subagent) 在提供方存在时以配置的工具名公开。设置了 `modelSelection` 的实例在每个 Session 中都会增加 `provider`、`model`、`reasoning_effort` 及路由指导。`allowedAgentPresets` 增加 `agent_preset` 枚举及默认或继承选择的引导。上下文继承和继续执行能力决定任务与后续工作描述。Agent 限制同时作用于继承自 preset 的委派工具的 schema、执行入口和指导文本，恢复历史 `toolFilter` 覆盖时也相同；同级 Agent 不受影响。preset 选择提示仅依赖工具配置，因此不依赖其他 preset 的声明顺序。
+生成的默认 [`subagent` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-subagent) 在提供方存在时以配置的工具名公开。设置了 `modelSelection` 的实例在每个 Session 中都会增加 `provider`、`model`、`reasoning_effort` 及路由指导。`allowedAgentPresets` 增加 `agent_preset` 枚举及默认或继承选择的引导。该枚举是部署上限，在每个 Session 中完全相同；会话自身的委派选择在执行时收窄可接受的 id，而不改动 schema。上下文继承和继续执行能力决定任务与后续工作描述。Agent 限制同时作用于继承自 preset 的委派工具的 schema、执行入口和指导文本，恢复历史 `toolFilter` 覆盖时也相同；同级 Agent 不受影响。preset 选择提示仅依赖工具配置，因此不依赖其他 preset 的声明顺序。
 
 #### Token 影响
 
@@ -241,6 +247,7 @@ Delegation depth for `subagent`: current 1, maximum 1, remaining levels 0. Do no
 这些限制说明本工具不返回或不强制执行什么；它们是当前包约束。
 
 - **本工具不等待结果**——使用完成通知或子任务消息。程序化结果等待由 subagent 服务提供。
+- **`agent_preset` 枚举展示部署上限**——由于所有 Session 共用同一个静态 `parameters` 对象，每个 Session 看到相同的值。会话收窄后的选择在执行时生效：被收窄掉的 id 会以指明该会话选择的信息被拒绝，而不是让工具消失。
 - **预设选项不含描述**——`agent_preset` 只公开 id 及默认或继承提示。schema 不读取候选预设文档，因此注册不依赖它们的声明顺序。请使用能够表达各候选用途的 id。
 - **预设引用在委派时检查**——Host 挂载和预设内挂载的工具都在启动子级时解析目标。目标可以在工具注册后声明或替换，因此加载工具无法确定后续调用时目标是否可用。拼错或不可用的 id 在被选中前不会被发现；选中它的调用会返回错误。
 - **随附 fork 工具省略模型选择**：其配置保持 `modelSelection` 关闭，以保留对继承前缀的复用。自定义 fork 工具可以启用它，并接受与其他委派工具相同的 Session 授权和适配器校验。

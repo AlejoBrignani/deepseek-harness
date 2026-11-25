@@ -137,6 +137,8 @@ interface ResolvedSubagentStartRequest extends SubagentStartRequest {
 
 Spawn alone supports an independent `agentPreset`; omission and fork inherit the parent's active composition. The [child preset rules](../../packages/subagent/subagent/README.md#restoring-child-composition) define explicit selection, event ordering, and historical restoration.
 
+A delegation tool's `agent_preset` parameter advertises the deployment's ceiling — the configured allowlist intersected with the presets declared for the `model` audience — and not the calling Session's set, because one static `parameters` object serves every Session sharing the preset revision. The Session's own record narrows that offer when the call executes: the durable log-only `agent-preset/delegation-selection` event commits the complete set the Session permits, an empty list being the explicit decision to delegate to nothing. That empty selection also hides the tool, while a ceiling no declaration makes delegable leaves it visible so an invocation names the ids. A refusal distinguishes an id the Session narrowed away from one the deployment cannot delegate. A child that records no delegation selection of its own inherits its parent's as a narrowing, never as a widening.
+
 A local child has a durable Session and at most one live activation. The manager reserves identity and capacity, prepares the child through its backend, and owns input admission, cold resume, and child-first disposal. The activation result settles after resource release and completion notification. Disposal reports cleanup failure separately without replacing a captured result. Structured capture closes input for that activation; a later cold resume does not inherit the output schema.
 
 ```ts type-equiv

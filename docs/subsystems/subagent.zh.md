@@ -137,6 +137,8 @@ interface ResolvedSubagentStartRequest extends SubagentStartRequest {
 
 只有 spawn 支持独立的 `agentPreset`；省略选择与 fork 都继承父方的活跃组装。[子级 preset 规则](../../packages/subagent/subagent/README.zh.md#restoring-child-composition)定义显式选择、事件顺序和历史恢复行为。
 
+委派工具的 `agent_preset` 参数公布部署上限——即配置白名单与声明含 `model` 受众的 preset 的交集——而不是调用方会话的集合，因为同一个静态 `parameters` 对象服务于共享该 preset 代际的所有会话。会话自身的记录在调用执行时收窄该供给：仅日志的持久事件 `agent-preset/delegation-selection` 提交该会话允许的完整集合，空列表即明确决定不委派给任何目标。该空选择同时隐藏工具，而没有任何声明可委派的上限会让工具保持可见，使调用点名这些 id。拒绝信息区分被会话收窄掉的 id 与本部署不可委派的 id。自身未记录委派选择的子级继承父级的选择，且只作为收窄，绝不会放宽。
+
 本地子代理拥有持久 Session，最多有一个在线 activation。Manager 预留身份和容量，通过后端准备子代理，并管理输入准入、冷恢复以及先子后父的释放顺序。activation 结果在资源释放和完成通知之后结算。释放操作单独报告清理失败，不会覆盖已捕获的结果。结构化结果提交会关闭该 activation 的输入；之后的冷恢复不会继承输出 schema。
 
 ```ts type-equiv
