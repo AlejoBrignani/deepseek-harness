@@ -5,13 +5,13 @@ import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/cli
 import type { AgentPresetRow } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { en } from '../src/client/locales.ts'
 
-function fixture() {
+function fixture(presets: AgentPresetRow[] = [{ id: 'standard', isDefault: true, audience: ['user', 'model'] }]) {
   const form = createSnapshotStore<ConfigFormSnapshot<{ selectedDefault: string }>>({
     status: 'ready', writable: true, revision: 7, value: { selectedDefault: 'minimal' }, base: {}, user: {},
   })
   const remote = { agentPresets: {
     list: vi.fn(async (): Promise<{ ok: true; value: { presets: AgentPresetRow[] } }> => ({
-      ok: true, value: { presets: [{ id: 'standard', isDefault: true }] },
+      ok: true, value: { presets },
     })),
     read: vi.fn(async (id: string) => ({ ok: true as const, value: { agentPreset: id, name: 'Standard', content: '- name: fs\n' } })),
   }, settings: {
@@ -28,7 +28,7 @@ describe('the preset roster', () => {
     const { controller, remote, state } = fixture()
     await Promise.all([controller.load(), controller.load()])
     expect(remote.agentPresets.list).toHaveBeenCalledOnce()
-    expect(state()).toMatchObject({ status: 'ready', rows: [{ id: 'standard', isDefault: true }], view: null })
+    expect(state()).toMatchObject({ status: 'ready', rows: [{ id: 'standard', isDefault: true, audience: ['user', 'model'] }], view: null })
     remote.agentPresets.list.mockRejectedValueOnce(new Error('offline'))
     await controller.load()
     expect(state()).toMatchObject({ status: 'error', error: 'offline' })
@@ -88,6 +88,22 @@ describe('the preset roster', () => {
     expect(state()).toMatchObject({ saving: false, error: 'read only' })
   })
 
+  it('refuses to make a model-only preset the new-task default', async () => {
+    const { controller, remote, state } = fixture([
+      { id: 'standard', isDefault: true, audience: ['user', 'model'] },
+      { id: 'specialist', isDefault: false, audience: ['model'] },
+    ])
+    await controller.load()
+    const sync = vi.fn(async () => undefined)
+
+    await controller.makeDefault('specialist', sync)
+
+    // Every new task would otherwise start under a preset only the model may name.
+    expect(remote.settings.update).not.toHaveBeenCalled()
+    expect(sync).not.toHaveBeenCalled()
+    expect(state().error).toBe(en.modelOnlyDefault)
+  })
+
   it('prevents a second default write and reports blank-session synchronization failures', async () => {
     const { controller, remote, state } = fixture()
     let release!: () => void
@@ -104,7 +120,7 @@ describe('the preset roster', () => {
   it('skips blank-session synchronization when the roster marks no default', async () => {
     const { controller, remote } = fixture()
     const sync = vi.fn(async () => undefined)
-    remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: { presets: [{ id: 'standard', isDefault: false }] } })
+    remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: { presets: [{ id: 'standard', isDefault: false, audience: ['user', 'model'] }] } })
 
     await controller.makeDefault('standard', sync)
 
@@ -117,8 +133,8 @@ describe('Coding Tools default reconciliation', () => {
   function setup(defaultId = 'minimal', name?: string) {
     const f = fixture()
     let rows: AgentPresetRow[] = [
-      { id: 'standard', isDefault: defaultId === 'standard' },
-      ...(defaultId === 'standard' ? [] : [{ id: defaultId, isDefault: true, ...(name === undefined ? {} : { name }) }]),
+      { id: 'standard', isDefault: defaultId === 'standard', audience: ['user', 'model'] },
+      ...(defaultId === 'standard' ? [] : [{ id: defaultId, isDefault: true, audience: ['user', 'model'] as const, ...(name === undefined ? {} : { name }) }]),
     ]
     f.remote.agentPresets.list.mockImplementation(async () => ({ ok: true, value: { presets: rows } }))
     f.remote.settings.update.mockImplementation(async (_ns, patch) => {
@@ -159,11 +175,11 @@ describe('Coding Tools default reconciliation', () => {
 
   it.each([false, true])('waits for a pending default write and checks the latest toggle (re-enabled: %s)', async (reEnabled) => {
     const f = setup('standard')
-    f.setRows([{ id: 'standard', isDefault: true }, { id: 'minimal', isDefault: false }])
+    f.setRows([{ id: 'standard', isDefault: true, audience: ['user', 'model'] }, { id: 'minimal', isDefault: false, audience: ['user', 'model'] }])
     const reply = Promise.withResolvers<undefined>()
     f.remote.settings.update.mockImplementationOnce(async () => {
       await reply.promise
-      f.setRows([{ id: 'standard', isDefault: false }, { id: 'minimal', isDefault: true }])
+      f.setRows([{ id: 'standard', isDefault: false, audience: ['user', 'model'] }, { id: 'minimal', isDefault: true, audience: ['user', 'model'] }])
       return { ok: true, value: {} }
     })
     const pending = f.controller.makeDefault('minimal')
@@ -191,7 +207,7 @@ describe('Coding Tools default reconciliation', () => {
 
   it.each([false, true])('reports unavailable Standard without a default write (broken: %s)', async (broken) => {
     const f = setup()
-    f.setRows([{ id: 'minimal', isDefault: true }, ...(broken ? [{ id: 'standard', isDefault: false, broken: 'Missing plugin' }] : [])])
+    f.setRows([{ id: 'minimal', isDefault: true, audience: ['user', 'model'] as const }, ...(broken ? [{ id: 'standard', isDefault: false, audience: ['user', 'model'] as const, broken: 'Missing plugin' }] : [])])
     await f.controller.reconcileCodingTools(() => true)
     expect(f.remote.settings.update).not.toHaveBeenCalled()
     expect(f.state().error).toBe(en.standardUnavailable)

@@ -10,7 +10,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the ctx.remote merge into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { AgentPresetRoster } from '@deepseek-ai/dsh-agent-preset-registry/types'
+import type { AgentPresetRoster, PresetAudience } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { isBuiltInPreset } from './locales.ts'
 
 /** The agent-preset settings namespace on the host wire. */
@@ -102,41 +102,102 @@ export async function beginRosterRead<S extends { status: string; error: string 
 }
 
 /**
- * The roster entries as the pickers render them: healthy presets only.
+ * The roster fields every presentational picker reads. A caller passes roster
+ * rows; the interface keeps the pickers independent of the fields they never read.
+ */
+export interface PresetOptionSource {
+  /** Preset id, written to Settings and the label's fallback. */
+  readonly id: string
+  /** Audiences the preset is offered to, already defaulted by the registry. */
+  readonly audience: readonly PresetAudience[]
+  /** Display name the preset published, absent when it published none. */
+  readonly name?: string
+  /** One sentence on what the preset is for. */
+  readonly description?: string
+  /** Why this preset cannot compose a session; absent when it can. */
+  readonly broken?: string
+}
+
+/**
+ * Whether a person may pick this preset to start a Session: declared for people
+ * and able to compose one.
  *
- * The chip exists to choose the NEXT session's composition, and a broken
- * preset cannot compose one — offering it would defer the discovery of that
- * fact to a failed session start. The management section renders the full
- * roster (broken rows included) from its own store instead.
+ * A preset with no `user` audience exists to be named by the model, so offering
+ * it in a picker would present a choice the Host refuses.
+ * @param preset - one roster entry.
+ * @returns whether a picker may offer it.
+ */
+export function userSelectable(preset: PresetOptionSource): boolean {
+  return preset.broken === undefined && preset.audience.includes('user')
+}
+
+/**
+ * The roster entries as the pickers render them: presets a person may select.
  *
- * The chip, the header label, and the management section all show the same
- * facts, and `exactOptionalPropertyTypes` makes "absent" and "present as
- * undefined" different shapes — so the spread dance belongs in one place rather than
- * once per store.
+ * The chip exists to choose the NEXT session's composition, and a broken preset
+ * cannot compose one — offering it would defer the discovery of that fact to a
+ * failed session start. The management section renders the full roster (broken
+ * and model-only rows included) from its own store instead.
  * @param presets - the roster the host answered with.
  * @returns one option per selectable preset, in roster order.
  */
-export function presetOptions(
-  presets: readonly { id: string; name?: string; description?: string; broken?: string }[],
-): AgentPresetOption[] {
-  return presets.filter(preset => preset.broken === undefined).map(preset => ({
+export function presetOptions(presets: readonly PresetOptionSource[]): AgentPresetOption[] {
+  return presets.filter(userSelectable).map(toOption)
+}
+
+/**
+ * One roster entry as a display option.
+ *
+ * `exactOptionalPropertyTypes` makes "absent" and "present as undefined"
+ * different shapes, so the spread dance belongs in one place rather than once
+ * per caller.
+ * @param preset - one roster entry.
+ * @returns the entry as the display surfaces read it.
+ */
+function toOption(preset: PresetOptionSource): AgentPresetOption {
+  return {
     id: preset.id,
     ...preset.name === undefined ? {} : { name: preset.name },
     ...preset.description === undefined ? {} : { description: preset.description },
-  }))
+  }
+}
+
+/**
+ * The preset a new Session opens on: the roster's default when a person may
+ * select it, otherwise the first selectable preset.
+ *
+ * A deployment may mark a model-only preset as its configured default; the chip
+ * cannot offer that choice, so it opens on the first preset the picker holds.
+ * @param presets - the roster the host answered with.
+ * @returns the id to show, or `''` when no preset is selectable.
+ */
+export function presetFallback(
+  presets: readonly (PresetOptionSource & { readonly isDefault: boolean })[],
+): string {
+  const selectable = presets.filter(userSelectable)
+  return selectable.find(preset => preset.isDefault)?.id ?? selectable[0]?.id ?? ''
 }
 
 /** Agent-preset roster snapshot for the display surfaces. */
 export interface AgentPresetSettingsState {
   status: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
   error: string | null
+  /** Presets a person may select, in roster order. */
   options: readonly AgentPresetOption[]
+  /**
+   * Every declared preset, model-only and broken rows included.
+   *
+   * A Session composes whatever the Host gave it, including a preset no picker
+   * offers; naming what a running Session uses is a read, not a choice.
+   */
+  roster: readonly AgentPresetOption[]
 }
 
 const INITIAL: AgentPresetSettingsState = {
   status: 'idle',
   error: null,
   options: [],
+  roster: [],
 }
 
 /** Reads the roster for the surfaces that only display it. */
@@ -166,13 +227,14 @@ export class AgentPresetSettingsController {
     if (roster === undefined) return
     const { presets } = roster
     if (presets.length === 0) {
-      this.set({ status: 'unavailable', options: [] })
+      this.set({ status: 'unavailable', options: [], roster: [] })
       return
     }
     this.set({
       status: 'ready',
       error: null,
       options: presetOptions(presets),
+      roster: presets.map(toOption),
     })
   }
 

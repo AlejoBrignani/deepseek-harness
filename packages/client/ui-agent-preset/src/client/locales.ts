@@ -24,6 +24,8 @@ export type AgentPresetSettingsKey =
   | 'inUse'
   | 'noDescription'
   | 'brokenBadge'
+  | 'modelOnlyBadge'
+  | 'modelOnlyDefault'
   | 'switchRefused'
   | 'standardUnavailable'
   | 'close'
@@ -64,6 +66,8 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 
   noDescription: 'No description.',
   brokenBadge: 'Failed to load',
+  modelOnlyBadge: 'Model only',
+  modelOnlyDefault: 'Only the model may use this preset, so it cannot be the new task default.',
 
   switchRefused: 'Could not switch to {name}: {reason}',
   standardUnavailable: 'Standard mode is unavailable. Restore it or choose another available mode.',
@@ -105,6 +109,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
 
   noDescription: '暂无描述。',
   brokenBadge: '加载失败',
+  modelOnlyBadge: '仅限模型',
+  modelOnlyDefault: '只有模型可以使用此预设，因此它不能成为新任务的默认值。',
 
   switchRefused: '无法切换到「{name}」：{reason}',
   standardUnavailable: '标准模式不可用，请恢复该模式或选择其他可用模式。',
@@ -148,6 +154,8 @@ export const ja = {
   'inUse': '新しいタスクの既定',
   'noDescription': '説明はありません。',
   'brokenBadge': '読み込みに失敗',
+  'modelOnlyBadge': 'モデル専用',
+  'modelOnlyDefault': 'このプリセットはモデルのみが使用できるため、新しいタスクの既定には設定できません。',
   'switchRefused': '{name} に切り替えられませんでした: {reason}',
   'standardUnavailable': '標準モードは利用できません。復元するか、利用可能な別のモードを選択してください。',
   'close': '閉じる',
@@ -189,6 +197,8 @@ export const es = {
 
   noDescription: 'Sin descripción.',
   brokenBadge: 'No se pudo cargar',
+  modelOnlyBadge: 'Solo para el modelo',
+  modelOnlyDefault: 'Solo el modelo puede usar este preajuste, así que no puede ser el predeterminado de las tareas nuevas.',
 
   switchRefused: 'No se pudo cambiar a {name}: {reason}',
   standardUnavailable: 'El modo estándar no está disponible. Restáuralo o elige otro modo disponible.',
@@ -234,6 +244,8 @@ export const fr = {
 
   noDescription: 'Aucune description.',
   brokenBadge: 'Échec du chargement',
+  modelOnlyBadge: 'Réservé au modèle',
+  modelOnlyDefault: 'Seul le modèle peut utiliser ce préréglage ; il ne peut donc pas devenir la valeur par défaut des nouvelles tâches.',
 
   switchRefused: 'Impossible de passer à {name} : {reason}',
   standardUnavailable: "Le mode standard n'est pas disponible. Restaurez-le ou choisissez un autre mode disponible.",
@@ -279,6 +291,8 @@ export const de = {
 
   noDescription: 'Keine Beschreibung.',
   brokenBadge: 'Laden fehlgeschlagen',
+  modelOnlyBadge: 'Nur für das Modell',
+  modelOnlyDefault: 'Nur das Modell kann diese Voreinstellung verwenden; sie kann daher nicht die Standardeinstellung für neue Aufgaben werden.',
 
   switchRefused: 'Konnte nicht zu {name} wechseln: {reason}',
   standardUnavailable: 'Der Standardmodus ist nicht verfügbar. Stellen Sie es wieder her oder wählen Sie einen anderen verfügbaren Modus.',
@@ -324,6 +338,8 @@ export const ru = {
 
   noDescription: 'Нет описания.',
   brokenBadge: 'Не удалось загрузить',
+  modelOnlyBadge: 'Только для модели',
+  modelOnlyDefault: 'Эту предустановку может использовать только модель, поэтому она не может быть выбором по умолчанию для новых задач.',
 
   switchRefused: 'Не удалось переключиться на {name}: {reason}',
   standardUnavailable: 'Стандартный режим недоступен. Восстановите его или выберите другой доступный режим.',
@@ -369,6 +385,8 @@ export const pt = {
 
   noDescription: 'Nenhuma descrição.',
   brokenBadge: 'Falha ao carregar',
+  modelOnlyBadge: 'Somente para o modelo',
+  modelOnlyDefault: 'Somente o modelo pode usar esta predefinição, então ela não pode ser o padrão de novas tarefas.',
 
   switchRefused: 'Não foi possível mudar para {name}: {reason}',
   standardUnavailable: 'O modo padrão não está disponível. Restaure-o ou escolha outro modo disponível.',

@@ -11,6 +11,7 @@ import type { RemoteErrorCode } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { PresetAudience } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import {
   AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController,
   writeDefaultPreset,
@@ -28,7 +29,7 @@ interface Recorded { ns: string; ops: unknown }
 
 /** A roster Remote answering a fixed set of rows, or refusing. */
 function fakeRoster(
-  presets: { id: string; isDefault: boolean }[],
+  presets: { id: string; isDefault: boolean; audience: readonly PresetAudience[] }[],
   options: {
     failList?: string
     failListCode?: RemoteErrorCode
@@ -58,7 +59,7 @@ function fakeRoster(
 
 /** A context whose roster and settings write outcome the test controls. */
 function fakeApi(
-  presets: { id: string; isDefault: boolean }[],
+  presets: { id: string; isDefault: boolean; audience: readonly PresetAudience[] }[],
   options: {
     writes?: Recorded[]
     failWrite?: string
@@ -86,8 +87,8 @@ function fakeApi(
 describe('the agent-preset roster store', () => {
   it('derives the display options from one roster call', async () => {
     const controller = derivedController(fakeApi([
-      { id: 'standard', isDefault: true },
-      { id: 'mine', isDefault: false },
+      { id: 'standard', isDefault: true, audience: ['user', 'model'] },
+      { id: 'mine', isDefault: false, audience: ['user', 'model'] },
     ]))
 
     await controller.load()
@@ -102,8 +103,8 @@ describe('the agent-preset roster store', () => {
 
   it('offers no broken preset: the pickers choose the NEXT session\'s composition', async () => {
     const controller = derivedController(fakeApi([
-      { id: 'standard', isDefault: true },
-      { id: 'damaged', isDefault: false, broken: 'the composition is not valid YAML' },
+      { id: 'standard', isDefault: true, audience: ['user', 'model'] },
+      { id: 'damaged', isDefault: false, audience: ['user', 'model'], broken: 'the composition is not valid YAML' },
     ] as never))
 
     await controller.load()
@@ -114,9 +115,26 @@ describe('the agent-preset roster store', () => {
     expect(controller.store.getSnapshot().options.map(option => option.id)).toEqual(['standard'])
   })
 
+  it('offers no model-only preset, and still names one a Session already runs', async () => {
+    const controller = derivedController(fakeApi([
+      { id: 'specialist', isDefault: false, audience: ['model'], name: 'Specialist' },
+      { id: 'standard', isDefault: true, audience: ['user', 'model'] },
+    ] as never))
+
+    await controller.load()
+
+    // Only the model may name a model-only preset, so no person picker offers
+    // it; a Session restored under one still resolves its published name.
+    expect(controller.store.getSnapshot().options).toEqual([{ id: 'standard' }])
+    expect(controller.store.getSnapshot().roster).toEqual([
+      { id: 'specialist', name: 'Specialist' },
+      { id: 'standard' },
+    ])
+  })
+
   it('carries the display metadata a preset published', async () => {
     const controller = derivedController(fakeApi([
-      { id: 'standard', isDefault: true, name: '标准模式', description: '完整的编码 agent。' },
+      { id: 'standard', isDefault: true, audience: ['user', 'model'], name: '标准模式', description: '完整的编码 agent。' },
     ] as never))
 
     await controller.load()
@@ -153,8 +171,8 @@ describe('the agent-preset roster store', () => {
   it('writeDefaultPreset writes only the default field, into the agent-presets namespace', async () => {
     const writes: Recorded[] = []
     const ctx = fakeApi([
-      { id: 'standard', isDefault: true },
-      { id: 'minimal', isDefault: false },
+      { id: 'standard', isDefault: true, audience: ['user', 'model'] },
+      { id: 'minimal', isDefault: false, audience: ['user', 'model'] },
     ], { writes })
 
     expect(await writeDefaultPreset(ctx, 'minimal')).toBeUndefined()
@@ -167,7 +185,7 @@ describe('the agent-preset roster store', () => {
 
   it('writeDefaultPreset surfaces the refusal message when the write fails', async () => {
     const ctx = fakeApi([
-      { id: 'standard', isDefault: true },
+      { id: 'standard', isDefault: true, audience: ['user', 'model'] },
     ], { failWrite: 'read-only settings' })
 
     expect(await writeDefaultPreset(ctx, 'minimal')).toBe('read-only settings')
@@ -186,7 +204,7 @@ describe('the agent-preset roster store', () => {
   it('ignores a load while one is already in flight', async () => {
     const writes: Recorded[] = []
     const controller = derivedController(fakeApi(
-      [{ id: 'standard', isDefault: true }], { writes }))
+      [{ id: 'standard', isDefault: true, audience: ['user', 'model'] }], { writes }))
 
     await Promise.all([controller.load(), controller.load()])
 
@@ -198,7 +216,7 @@ describe('the agent-preset roster store', () => {
 describe('the new-session chip controller', () => {
   /** A chip over a current session the test can move. */
   function chip(
-    presets: { id: string; isDefault: boolean }[],
+    presets: { id: string; isDefault: boolean; audience: readonly PresetAudience[] }[],
     current: SeatSession | undefined | (() => SeatSession | undefined),
     options: {
       writes?: Recorded[]
@@ -243,9 +261,9 @@ describe('the new-session chip controller', () => {
     )
   }
 
-  const ROSTER: { id: string; isDefault: boolean }[] = [
-    { id: 'standard', isDefault: true },
-    { id: 'minimal', isDefault: false },
+  const ROSTER: { id: string; isDefault: boolean; audience: readonly PresetAudience[] }[] = [
+    { id: 'standard', isDefault: true, audience: ['user', 'model'] },
+    { id: 'minimal', isDefault: false, audience: ['user', 'model'] },
   ]
 
   it('opens on the deployment default', async () => {
@@ -281,7 +299,7 @@ describe('the new-session chip controller', () => {
   })
 
   it('shows the first preset when the roster marks none default', async () => {
-    const controller = chip([{ id: 'minimal', isDefault: false }], undefined)
+    const controller = chip([{ id: 'minimal', isDefault: false, audience: ['user', 'model'] }], undefined)
 
     await controller.load()
 
@@ -290,9 +308,31 @@ describe('the new-session chip controller', () => {
     expect(controller.store.getSnapshot().current).toBe('minimal')
   })
 
+  it('offers no model-only preset and opens past a model-only default', async () => {
+    const controller = chip([
+      { id: 'specialist', isDefault: true, audience: ['model'] },
+      { id: 'standard', isDefault: false, audience: ['user', 'model'] },
+    ], undefined)
+
+    await controller.load()
+
+    // A deployment may configure a model-only default; the chip neither offers
+    // it nor opens on it, because a person cannot start a Session under it.
+    expect(controller.store.getSnapshot().options).toEqual([{ id: 'standard' }])
+    expect(controller.store.getSnapshot().current).toBe('standard')
+  })
+
+  it('opens on nothing when every declared preset is model-only', async () => {
+    const controller = chip([{ id: 'specialist', isDefault: true, audience: ['model'] }], undefined)
+
+    await controller.load()
+
+    expect(controller.store.getSnapshot()).toMatchObject({ current: '', options: [] })
+  })
+
   it('carries the display metadata into the menu rows', async () => {
     const controller = chip([
-      { id: 'standard', isDefault: true, name: '标准模式', description: '完整的编码 agent。' },
+      { id: 'standard', isDefault: true, audience: ['user', 'model'], name: '标准模式', description: '完整的编码 agent。' },
     ] as never, undefined)
 
     await controller.load()
@@ -338,8 +378,8 @@ describe('the new-session chip controller', () => {
   it('replaces the default display when an existing blank session arrives after roster load', async () => {
     const state: { current?: SeatSession } = {}
     const controller = chip([
-      { id: 'standard', isDefault: false },
-      { id: 'minimal', isDefault: true },
+      { id: 'standard', isDefault: false, audience: ['user', 'model'] },
+      { id: 'minimal', isDefault: true, audience: ['user', 'model'] },
     ], () => state.current)
     await controller.load()
     expect(controller.store.getSnapshot().current).toBe('minimal')
@@ -516,8 +556,8 @@ function remoteRoster(defaultId: string) {
     ok: true as const,
     value: {
       presets: [
-        { id: 'standard', isDefault: defaultId === 'standard' },
-        { id: 'mine', isDefault: defaultId === 'mine' },
+        { id: 'standard', isDefault: defaultId === 'standard', audience: ['user', 'model'] },
+        { id: 'mine', isDefault: defaultId === 'mine', audience: ['user', 'model'] },
       ],
     },
   }

@@ -169,16 +169,19 @@
         {
           "id": "standard",
           "trust": "system",
+          "audience": ["user", "model"],
           "isDefault": true
         },
         {
           "id": "minimal",
           "trust": "system",
+          "audience": ["user", "model"],
           "isDefault": false
         },
         {
           "id": "my-agent",
           "trust": "user",
+          "audience": ["user", "model"],
           "isDefault": false
         }
       ]

@@ -18,7 +18,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
-import { presetOptions, readRoster } from './settings-store.ts'
+import { presetFallback, presetOptions, readRoster } from './settings-store.ts'
 import type { AgentPresetOption } from './settings-store.ts'
 
 /** Hero-chip snapshot. */
@@ -67,8 +67,8 @@ export class AgentPresetSeatController {
   readonly store: SnapshotStore<AgentPresetSeatState> = createSnapshotStore(INITIAL)
 
   /**
-   * The Host-effective default, so a consumed stage can fall back to it without
-   * re-reading the roster.
+   * The default a person may select, so a consumed stage can fall back to it
+   * without re-reading the roster.
    */
   private fallback = ''
 
@@ -97,7 +97,7 @@ export class AgentPresetSeatController {
   }
 
   /**
-   * Read the roster and open the chip on the Host-effective default.
+   * Read the roster and open the chip on the default a person may select.
   * @returns once the snapshot reflects the host.
   */
   async load(): Promise<void> {
@@ -111,7 +111,7 @@ export class AgentPresetSeatController {
       return
     }
     const { presets } = roster.value
-    this.fallback = presets.find(preset => preset.isDefault)?.id ?? presets[0]?.id ?? ''
+    this.fallback = presetFallback(presets)
     const session = this.currentSession()
     this.set({
       options: presetOptions(presets),

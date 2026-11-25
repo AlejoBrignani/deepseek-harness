@@ -113,16 +113,20 @@ export function AgentPresetSection({
           {rows.map((row) => {
             const display = presetDisplayText(row, t)
             const help = presetGuide(row.id, builtIn ? 'system' : 'user')
+            // A model-only preset stays on this page to be read — its
+            // composition, its help — but a person cannot make it the default.
+            const selectable = row.audience.includes('user')
             const selectionAction = row.broken !== undefined ? t('brokenBadge')
-              : t(row.isDefault ? 'inUse' : 'setDefault')
+              : !selectable ? t('modelOnlyBadge')
+                : t(row.isDefault ? 'inUse' : 'setDefault')
             return <li key={row.id} data-agent-preset-id={row.id} className={[
               css.card, row.broken === undefined ? undefined : css.cardBroken,
               row.isDefault ? css.cardActive : undefined,
             ].filter(Boolean).join(' ')}>
               <button type="button" className={css.cardMain} aria-pressed={row.isDefault}
-                disabled={row.isDefault || (row.broken === undefined && state.saving)}
-                aria-disabled={row.broken !== undefined} aria-label={`${selectionAction}: ${display.name}`} title={selectionAction}
-                onClick={() => { if (row.broken === undefined) void makeDefault(row.id) }}>
+                disabled={row.isDefault || (selectable && row.broken === undefined && state.saving)}
+                aria-disabled={row.broken !== undefined || !selectable} aria-label={`${selectionAction}: ${display.name}`} title={selectionAction}
+                onClick={() => { if (row.broken === undefined && selectable) void makeDefault(row.id) }}>
                 <span className={css.cardHead}>
                   <span className={css.cardIdentity}>
                     <span className={css.cardName} title={display.name}>{display.name}</span>

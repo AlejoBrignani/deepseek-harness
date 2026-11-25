@@ -70,11 +70,18 @@ export class AgentPresetSectionController {
   closeView(): void { this.viewRequest++; this.set({ view: null }) }
 
   /** Set the default and synchronize the current blank task when supplied.
+   * A preset a person may not select is refused: only the model may name it,
+   * and every new task would otherwise start under it.
    * @param id Selected default.
    * @param sync Blank-session synchronization callback.
-   * @returns Once saved and refreshed.
+   * @returns Once saved and refreshed, or once the refusal is reported.
    */
   async makeDefault(id: string, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
+    const row = this.store.getSnapshot().rows.find(candidate => candidate.id === id)
+    if (row?.audience.includes('user') === false) {
+      this.set({ error: this.ctx.locale.bind('settings.agentPreset')('modelOnlyDefault') })
+      return
+    }
     await this.save(() => writeDefaultPreset(this.ctx, id), sync)
   }
 

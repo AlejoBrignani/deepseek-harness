@@ -26,6 +26,7 @@ const ROSTER_READY: AgentPresetSettingsState = {
   status: 'ready',
   error: null,
   options: [{ id: 'standard' }, { id: 'mine' }],
+  roster: [{ id: 'standard' }, { id: 'mine' }],
 }
 
 const SEAT_READY: AgentPresetSeatState = {
@@ -404,11 +405,25 @@ describe('the session-header label', () => {
     renderLabel({
       blank: false,
       projectionValues: { agentPreset: 'standard' },
-    }, { options: [] })
+    }, { options: [], roster: [] })
 
     // The session's own summary is the authority on which preset it runs; the
     // roster only supplies the display name, and its arrival is a later frame.
     expect(screen.getByTitle(en.headerHint).textContent).toBe('standard')
+  })
+
+  it('names a preset the pickers never offer', () => {
+    // A restored child runs a model-only preset no person picked; the header
+    // still answers with its name instead of the bare id.
+    renderLabel({
+      blank: false,
+      projectionValues: { agentPreset: 'specialist' },
+    }, {
+      options: [],
+      roster: [{ id: 'specialist', name: 'Specialist' }],
+    })
+
+    expect(screen.getByTitle(en.headerHint).textContent).toBe('Specialist')
   })
 
   it('renders nothing, and reads no roster, when the session records no preset', async () => {

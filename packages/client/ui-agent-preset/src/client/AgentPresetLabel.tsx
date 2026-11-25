@@ -47,7 +47,10 @@ export function AgentPresetLabel({
     const value = state.byId[sessionId]?.projectionValues?.agentPreset
     return typeof value === 'string' ? value : undefined
   })
-  const options = useAgentPresets(state => state.options)
+  // The whole roster, not the picker's options: a Session may run a preset no
+  // person chose — a restored child runs a model-only one — and its name is
+  // still the honest label.
+  const roster = useAgentPresets(state => state.roster)
 
   useEffect(() => {
     // Deployments that compose no presets never label anything, so the roster
@@ -57,7 +60,7 @@ export function AgentPresetLabel({
 
   if (preset === undefined) return null
 
-  const option = options.find(entry => entry.id === preset)
+  const option = roster.find(entry => entry.id === preset)
   const text = option === undefined ? undefined : presetDisplayText(option, t)
   return (
     <span className={css.label} title={text?.description ?? t('headerHint')}>
