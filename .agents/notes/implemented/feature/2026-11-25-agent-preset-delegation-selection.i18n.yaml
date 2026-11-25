@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for 2026-11-25-agent-preset-delegation-selection.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-11-25-agent-preset-delegation-selection.md
+/agent-note-agent-preset-delegation-selection:
+  en: 56e891737dbc0d89
+  zh: 8f7b4e34aae0decf
+/agent-note-agent-preset-delegation-selection/problem:
+  en: 15a1e83df0bedc5d
+  zh: 68f3fcd884d721df
+/agent-note-agent-preset-delegation-selection/decision:
+  en: 62405945cbbcda93
+  zh: 1b0c9d72f6a9f73e
+/agent-note-agent-preset-delegation-selection/why-the-tool-schema-advertises-the-deployment-ceiling:
+  en: 4d0030a2de7cf70b
+  zh: d25abfe56241a889
+/agent-note-agent-preset-delegation-selection/why-an-empty-selection-differs-from-none:
+  en: e27e214b770a8687
+  zh: 37d7e09eb3e490f4
+/agent-note-agent-preset-delegation-selection/why-a-carried-composition-is-not-a-choice:
+  en: b6138ad55d11911b
+  zh: fe6b93eeb77ca409
+/agent-note-agent-preset-delegation-selection/alternatives-considered:
+  en: 2093bbbe1a3ae95c
+  zh: 5ca3be8a38e27aae
+/agent-note-agent-preset-delegation-selection/consequences:
+  en: 77e4c3de79cd2341
+  zh: 5f14f31675ca0ae4
+/agent-note-agent-preset-delegation-selection/testing:
+  en: 78f0a410a5ba412f
+  zh: bb8acceb8a7eb5a7
+/agent-note-agent-preset-delegation-selection/related:
+  en: 91bec06ba319c4d3
+  zh: ecfccf1a7f5d9da0
