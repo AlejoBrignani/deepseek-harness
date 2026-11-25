@@ -22,6 +22,7 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `SessionHeader` | header | `1a3440e3577382704d42a6263aa463504eb74c566734a55e9503a63efcd02445` | [`SessionHeader`](#persistence-type-sha256-1a3440e3577382704d42a6263aa463504eb74c566734a55e9503a63efcd02445) |
 | `JsonlHeaderLine` | header | `18ee62b8900a4c3d046700f05d7a4d49d6cab2a660a020c87481d1603dd8bd4f` | [`HeaderLine`](#persistence-type-sha256-18ee62b8900a4c3d046700f05d7a4d49d6cab2a660a020c87481d1603dd8bd4f) |
 | `SessionEventEnvelope` | envelope | `5776e5553ff2dfe3f5bc202dbb1e7c9f93e35a531aebb7764c23b2b6153b2ccc` | [`union (3 variants)`](#persistence-type-sha256-5776e5553ff2dfe3f5bc202dbb1e7c9f93e35a531aebb7764c23b2b6153b2ccc) |
+| `event:agent-preset/delegation-selection` | event | `e9f986aa4dcf75166540d8c308bca291b4c98c75307525bc36c708e6e3bfc2c3` | [`{ type: "agent-preset/delegation-selection" }`](#persistence-type-sha256-e9f986aa4dcf75166540d8c308bca291b4c98c75307525bc36c708e6e3bfc2c3) |
 | `event:agent-preset/selected` | event | `a10c17474eaf2ddab7095a099e0fe3d046fc18e56c3e344fc8894c05ff9ef97b` | [`{ type: "agent-preset/selected" }`](#persistence-type-sha256-a10c17474eaf2ddab7095a099e0fe3d046fc18e56c3e344fc8894c05ff9ef97b) |
 | `event:agent/inbox/spliced` | event | `1682631f010d5ea717d181ed6f4ef46cde08d92a31ab461e7e98edfc98461f85` | [`{ type: "agent/inbox/spliced" }`](#persistence-type-sha256-1682631f010d5ea717d181ed6f4ef46cde08d92a31ab461e7e98edfc98461f85) |
 | `event:approval/asked` | event | `3bfeb47b58606f4661904bc723da612782214c463d01e6d61cd6d6193d7374e1` | [`{ type: "approval/asked" }`](#persistence-type-sha256-3bfeb47b58606f4661904bc723da612782214c463d01e6d61cd6d6193d7374e1) |
@@ -191,6 +192,30 @@ Source: [`packages/core/agent/src/types.ts:110`](../packages/core/agent/src/type
 
 ### `agent-preset/*`
 
+<a id="agent-presetdelegation-selection--log-only"></a>
+
+#### `agent-preset/delegation-selection` — log-only
+
+```ts persistence-catalog
+/**
+ * The complete set of presets the model may name when this session
+ * delegates, chosen while the session was still blank. Log-only: it never
+ * carries a `surfaceOp` and never enters model history, so it is invisible
+ * to the model it constrains. Required and not ignorable: the set decides
+ * which `agent_preset` values the tool schema accepts and which child
+ * compositions a delegation may mount, so dropping it would silently widen
+ * a resumed or forked session to its deployment menu.
+ */
+'agent-preset/delegation-selection': {
+  /** Complete selected set; a later event replaces this one. */
+  readonly presets: readonly string[]
+  /** Who changed the selection: the human surface or the agent. */
+  readonly source: 'user' | 'agent'
+}
+```
+
+Source: [`packages/preset/agent-preset-registry/src/session.ts:41`](../packages/preset/agent-preset-registry/src/session.ts)
+
 <a id="agent-presetselected--log-only"></a>
 
 #### `agent-preset/selected` — log-only
@@ -207,7 +232,7 @@ Source: [`packages/core/agent/src/types.ts:110`](../packages/core/agent/src/type
 'agent-preset/selected': { agentPreset: string }
 ```
 
-Source: [`packages/preset/agent-preset-registry/src/session.ts:30`](../packages/preset/agent-preset-registry/src/session.ts)
+Source: [`packages/preset/agent-preset-registry/src/session.ts:31`](../packages/preset/agent-preset-registry/src/session.ts)
 
 ### `approval/*`
 
@@ -814,7 +839,7 @@ Source: [`packages/sandbox/sandbox-policy/src/session-mode.ts:33`](../packages/s
 
 Types: [ScheduleChange](subsystems/schedule.md)
 
-Source: [`packages/schedule/schedule/src/types.ts:625`](../packages/schedule/schedule/src/types.ts)
+Source: [`packages/schedule/schedule/src/types.ts:629`](../packages/schedule/schedule/src/types.ts)
 
 ### `session/*`
 
@@ -1432,6 +1457,14 @@ SHA-256: `fbd2c74b346a1595b376139c587fadd23e4a21acc9c0abce342975b6cfc60986`
 SHA-256: `82470020b5bfcb1a843e2aa05602af7d37df99e82d01f015c7c589ba054fd89d`
 
 `"agent-message"`
+
+<a id="persistence-type-sha256-96f5ae960a92bc4b18a76345efaa73f00f9bb2dee6045656ab513223bf9d350c"></a>
+
+### `"agent-preset/delegation-selection"`
+
+SHA-256: `96f5ae960a92bc4b18a76345efaa73f00f9bb2dee6045656ab513223bf9d350c`
+
+`"agent-preset/delegation-selection"`
 
 <a id="persistence-type-sha256-557e148d30b79ee48645850832b30c717d7c3b64641deb5d6133b8b4e91ee0b8"></a>
 
@@ -5934,7 +5967,7 @@ Sources: [`packages/plan/plan-mode/src/index.ts:53`](../packages/plan/plan-mode/
 
 SHA-256: `6e52dd55a1d48954ed5464ec46fe34d9eb65f709baabc9561e7a279910b0c406`
 
-Sources: [`packages/preset/agent-preset-registry/src/session.ts:30`](../packages/preset/agent-preset-registry/src/session.ts)
+Sources: [`packages/preset/agent-preset-registry/src/session.ts:31`](../packages/preset/agent-preset-registry/src/session.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8118,6 +8151,19 @@ Sources: [`packages/interaction/permission-presets/src/index.ts:53`](../packages
 |---|---|---|
 | `preset` | required | `string` |
 
+<a id="persistence-type-sha256-f95e8ed49f6bf4471af8e98522abcde1bbe360f6ccf02e8bdd1d69f4a6c4aec1"></a>
+
+### `{ presets, source }`
+
+SHA-256: `f95e8ed49f6bf4471af8e98522abcde1bbe360f6ccf02e8bdd1d69f4a6c4aec1`
+
+Sources: [`packages/preset/agent-preset-registry/src/session.ts:41`](../packages/preset/agent-preset-registry/src/session.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `presets` | required | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
+| `source` | required | [`union (2 variants)`](#persistence-type-sha256-3854343c105c10f9e6574a5d638f31fa83c50bc107cd66f02d691dfe4f8f9392) |
+
 <a id="persistence-type-sha256-e481c46af3813e0010558e93f578b2986acd658404cec2d1679e3ac2a6c48654"></a>
 
 ### `{ reason, turn }`
@@ -8261,6 +8307,22 @@ Sources: [`packages/core/session/src/types.ts:294`](../packages/core/session/src
 | Property | Presence | Type |
 |---|---|---|
 | `turn` | required | `number` |
+
+<a id="persistence-type-sha256-e9f986aa4dcf75166540d8c308bca291b4c98c75307525bc36c708e6e3bfc2c3"></a>
+
+<a id="persistence-type-eventagent-presetdelegation-selection"></a>
+
+### `{ type: "agent-preset/delegation-selection" }`
+
+SHA-256: `e9f986aa4dcf75166540d8c308bca291b4c98c75307525bc36c708e6e3bfc2c3`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`{ presets, source }`](#persistence-type-sha256-f95e8ed49f6bf4471af8e98522abcde1bbe360f6ccf02e8bdd1d69f4a6c4aec1) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"agent-preset/delegation-selection"` |
 
 <a id="persistence-type-sha256-a10c17474eaf2ddab7095a099e0fe3d046fc18e56c3e344fc8894c05ff9ef97b"></a>
 

@@ -234,6 +234,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The service, or undefined.',
       },
       {
+        signature: 'delegationFor(session: Session): readonly string[] | null',
+        description: 'Read the delegation selection a Session committed to its log, without activating an Agent for it. The three answers are different facts: `null` says the Session never committed a selection, which is the one case the deployment menu answers for; an empty list says the Session committed an empty selection, which no deployment menu may override; a list is exactly what the model may name. The registry reports them and leaves the policy to its consumers.',
+        parameters: [{ name: 'session', description: 'Session whose committed delegation selection is read.' }],
+        returns: 'a detached copy of the selected preset ids, or null when the Session never committed one.',
+      },
+      {
+        signature: 'delegationMenu(): readonly string[]',
+        description: 'Read the presets the model may name for delegation, in roster order.',
+        parameters: [],
+        returns: 'Ids of the registered presets whose audience includes `model`.',
+      },
+      {
+        signature: 'selectDelegation(session: Session, presets: readonly string[], source: \'user\' | \'agent\'): void',
+        description: 'Commit the complete set of presets a Session lets the model delegate to.\n\nThe list replaces any earlier selection whole. Only ids this registry declares with a `model` audience are accepted; an empty list is the explicit decision to delegate to no preset, which is different from never having chosen. The decision belongs to the Session\'s blank window, closed by the same predicate select applies.',
+        parameters: [{ name: 'session', description: 'Session whose delegation selection is committed.' }, { name: 'presets', description: 'complete set of preset ids the model may name.' }, { name: 'source', description: 'whether the human surface or the agent made the selection.' }],
+        throws: ['RemoteError `agent-preset/not-found` for an undeclared id, `agent-preset/invalid` for a repeated id or one without a `model` audience, and `agent-preset/locked` once the Session started.'],
+      },
+      {
         signature: 'async recompose(ctx: Context, id: string): Promise<AgentPreset>',
         description: 'Rebind a blank Agent; the caller owns the blank-session check.',
         parameters: [{ name: 'ctx', description: 'Agent context.' }, { name: 'id', description: 'Requested preset.' }],
@@ -241,7 +259,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'select\') async select(agent: Agent, agentPreset: string): Promise<string>',
-        description: 'Select a preset before a session starts its first turn. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced.',
+        description: 'Select a preset before a session starts its first turn. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced. A preset declaring no `user` audience is never selectable here: only the model may name it.',
+        parameters: [{ name: 'agent', description: 'Target Agent.' }, { name: 'agentPreset', description: 'Requested identity.' }],
+        returns: 'Committed preset identity.',
+      },
+      {
+        signature: 'async selectCarried(agent: Agent, agentPreset: string): Promise<string>',
+        description: 'Rebind a blank Agent to a composition this deployment carries rather than a person choosing one. Not a Remote: only a mechanism reproducing a Session\'s own composition calls it, so the seat\'s audience rule has no wire bypass.',
         parameters: [{ name: 'agent', description: 'Target Agent.' }, { name: 'agentPreset', description: 'Requested identity.' }],
         returns: 'Committed preset identity.',
       },
@@ -2703,6 +2727,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote(\'create\') create(request: SessionCreateRequest): Promise<SessionCreateValue>',
         description: 'Create one ordinary Session for a new conversation, reusing the named blank Session while it is reusable.',
         parameters: [{ name: 'request', description: 'optional blank Session to reuse, location, and Agent preset.' }],
+        returns: 'the created or reused Session identity and its preset when configured.',
+      },
+      {
+        signature: 'createCarried(request: SessionCreateRequest): Promise<SessionCreateValue>',
+        description: 'Create a Session that reproduces a carried composition instead of a person\'s choice. Not a Remote: a wire client can always reach `create`, which applies the audience rule, so the rule has no bypass.',
+        parameters: [{ name: 'request', description: 'optional blank Session to reuse, location, and carried Agent preset.' }],
         returns: 'the created or reused Session identity and its preset when configured.',
       },
       {
@@ -5573,7 +5603,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentPresetRow',
-    declaration: 'export interface AgentPresetRow {\n    readonly id: string;\n    readonly isDefault: boolean;\n    readonly name?: string;\n    readonly description?: string;\n    readonly broken?: string;\n}',
+    declaration: 'export interface AgentPresetRow {\n    readonly id: string;\n    readonly isDefault: boolean;\n    readonly name?: string;\n    readonly description?: string;\n    readonly audience: readonly PresetAudience[];\n    readonly broken?: string;\n}',
   },
   {
     name: 'AgentResolver',
@@ -7676,8 +7706,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PrepareSessionOptions = (CreateSessionOptions & {\n    readonly eventState?: undefined;\n}) | RestoredSessionOptions;',
   },
   {
+    name: 'PresetAudience',
+    declaration: 'export type PresetAudience = \'user\' | \'model\';',
+  },
+  {
     name: 'PresetDefinition',
-    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
+    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly audience?: readonly PresetAudience[];\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
   },
   {
     name: 'PresetOption',

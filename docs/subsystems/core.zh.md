@@ -658,6 +658,40 @@ composedPreset(ctx: Context): string | undefined
  */
 serviceFor<K extends string & keyof Context>(agent: { ctx: Context }, name: K): Context[K] | undefined
 
+/**
+ * Read the delegation selection a Session committed to its log, without
+ * activating an Agent for it. The three answers are different facts: `null`
+ * says the Session never committed a selection, which is the one case the
+ * deployment menu answers for; an empty list says the Session committed an
+ * empty selection, which no deployment menu may override; a list is exactly
+ * what the model may name. The registry reports them and leaves the policy to
+ * its consumers.
+ * @param session - Session whose committed delegation selection is read.
+ * @returns a detached copy of the selected preset ids, or null when the Session never committed one.
+ */
+delegationFor(session: Session): readonly string[] | null
+
+/** Read the presets the model may name for delegation, in roster order.
+ * @returns Ids of the registered presets whose audience includes `model`.
+ */
+delegationMenu(): readonly string[]
+
+/**
+ * Commit the complete set of presets a Session lets the model delegate to.
+ *
+ * The list replaces any earlier selection whole. Only ids this registry
+ * declares with a `model` audience are accepted; an empty list is the
+ * explicit decision to delegate to no preset, which is different from never
+ * having chosen. The decision belongs to the Session's blank window, closed
+ * by the same predicate {@link select} applies.
+ * @param session - Session whose delegation selection is committed.
+ * @param presets - complete set of preset ids the model may name.
+ * @param source - whether the human surface or the agent made the selection.
+ * @throws RemoteError `agent-preset/not-found` for an undeclared id, `agent-preset/invalid` for a
+ *   repeated id or one without a `model` audience, and `agent-preset/locked` once the Session started.
+ */
+selectDelegation(session: Session, presets: readonly string[], source: 'user' | 'agent'): void
+
 /** Rebind a blank Agent; the caller owns the blank-session check.
  * @param ctx Agent context.
  * @param id Requested preset.
@@ -667,12 +701,23 @@ async recompose(ctx: Context, id: string): Promise<AgentPreset>
 
 /** Select a preset before a session starts its first turn. A Session whose
  * log records the preset and whose Agent runs its current revision keeps its
- * composition; nothing is logged or announced.
+ * composition; nothing is logged or announced. A preset declaring no `user`
+ * audience is never selectable here: only the model may name it.
  * @param agent Target Agent.
  * @param agentPreset Requested identity.
  * @returns Committed preset identity.
  */
 @Remote('select') async select(agent: Agent, agentPreset: string): Promise<string>
+
+/**
+ * Rebind a blank Agent to a composition this deployment carries rather than a
+ * person choosing one. Not a Remote: only a mechanism reproducing a Session's
+ * own composition calls it, so the seat's audience rule has no wire bypass.
+ * @param agent - Target Agent.
+ * @param agentPreset - Requested identity.
+ * @returns Committed preset identity.
+ */
+async selectCarried(agent: Agent, agentPreset: string): Promise<string>
 
 /** Read current registrations for cold transcript presentation.
  * @param id Preset identity or the default.

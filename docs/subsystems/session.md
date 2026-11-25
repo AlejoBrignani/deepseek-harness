@@ -888,6 +888,15 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('create') create(request: SessionCreateRequest): Promise<SessionCreateValue>
 
 /**
+ * Create a Session that reproduces a carried composition instead of a person's
+ * choice. Not a Remote: a wire client can always reach `create`, which applies
+ * the audience rule, so the rule has no bypass.
+ * @param request - optional blank Session to reuse, location, and carried Agent preset.
+ * @returns the created or reused Session identity and its preset when configured.
+ */
+createCarried(request: SessionCreateRequest): Promise<SessionCreateValue>
+
+/**
  * Select one Session-local model after explicitly resuming the Session; save the default in the background.
  * @param request - Session identity and requested model selection.
  * @returns the normalized selection installed for the Session, without waiting for default persistence.
