@@ -1,4 +1,5 @@
 import type { Volatile } from '@deepseek-ai/cordis'
+import type { PresetAudience } from './definition.ts'
 /** Public preset roster and selection configuration. */
 /** One declared preset and its current activation failure, if any. */
 export interface AgentPreset {
@@ -6,6 +7,8 @@ export interface AgentPreset {
   readonly name?: string
   readonly description?: string
   readonly order?: number
+  /** Audiences this preset is offered to, already defaulted when the declaration named none. */
+  readonly audience: readonly PresetAudience[]
   readonly broken?: string
 }
 

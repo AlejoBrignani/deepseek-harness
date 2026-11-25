@@ -98,7 +98,7 @@ function harness(options: HarnessOptions = {}): SessionHarness {
       async resolve(name: string) {
         calls.push(`preset-resolve:${name}`)
         if (options.failAt === 'preset-resolve') throw new Error('preset resolve failed')
-        return { id: name }
+        return { id: name, audience: ['user', 'model'] }
       },
       async acquireScope(name: string) {
         calls.push(`standing:${name}`)
@@ -107,7 +107,7 @@ function harness(options: HarnessOptions = {}): SessionHarness {
       },
       async mount(_agentCtx: unknown, name: string) {
         calls.push(`mount:${name}`)
-        return { id: name }
+        return { id: name, audience: ['user', 'model'] }
       },
     },
     workspaceRegistry: {

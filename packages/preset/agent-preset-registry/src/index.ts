@@ -12,14 +12,17 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { AgentPresetDocument, AgentPresetRoster } from './types.ts'
-import { entryListProblem, type PresetDefinition } from './definition.ts'
+import { entryListProblem, resolvePresetAudience, type PresetAudience, type PresetDefinition } from './definition.ts'
 import type { AgentPreset, Config } from './preset.ts'
-import { agentPresetProjectionDefinition } from './session.ts'
+import { agentPresetDelegationProjectionDefinition, agentPresetProjectionDefinition } from './session.ts'
 import { auditRows, leakedServices, mountPreset, serviceForMount, type PresetMount } from './mount.ts'
 import { activeCompositionModules, definitionComposition, mountedCompositionRows, type AgentPresetComposition, type AgentPresetInspection } from './composition-inventory.ts'
 
-export { agentPresetProjectionDefinition } from './session.ts'
-export { entryListProblem, type PresetDefinition } from './definition.ts'
+export { agentPresetDelegationProjectionDefinition, agentPresetProjectionDefinition } from './session.ts'
+export {
+  DEFAULT_PRESET_AUDIENCE, entryListProblem, resolvePresetAudience,
+  type PresetAudience, type PresetDefinition,
+} from './definition.ts'
 export { auditRows, leakedServices, type PresetMount, type RowAudit } from './mount.ts'
 export type { AgentPresetInspection } from './composition-inventory.ts'
 export type { AgentPreset, Config } from './preset.ts'
@@ -36,9 +39,11 @@ interface Generation {
   mount: PresetMount
   users: number
   retired: boolean
+  /** The audience this revision resolved at registration. */
+  audience: readonly PresetAudience[]
 }
 interface Definition {
-  config: PresetDefinition
+  config: PresetDefinition & { readonly audience: readonly PresetAudience[] }
   context: Context
   ready: Promise<void>
   generation?: Generation
@@ -58,6 +63,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
     selectedDefault: z.string().volatile(),
   })
   private agentPresetProjectionHandle!: ProjectionHandle<string | null>
+  private agentPresetDelegationProjectionHandle!: ProjectionHandle<readonly string[] | null>
   private readonly owner: Context
   private readonly definitions = new Map<string, Definition>()
   private readonly generations = new Map<ScopeKey, Generation>()
@@ -72,7 +78,24 @@ export class AgentPresetRegistry extends TypertRemoteService {
   protected async [Service.init](): Promise<void> {
     const ctx = this.owner
     this.agentPresetProjectionHandle = await ctx.sessionProjections.register(agentPresetProjectionDefinition)
+    this.agentPresetDelegationProjectionHandle = await ctx.sessionProjections.register(agentPresetDelegationProjectionDefinition)
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
+    ctx.on('agent/created', ({ agent }) => {
+      try {
+        const child = agent.session
+        const { origin, parentSession } = child.header
+        if (origin !== 'subagent' || parentSession === undefined) return
+        const parent = ctx.get('sessions')?.get(parentSession)
+        if (parent === undefined || this.delegationFor(child) !== null) return
+        const inherited = this.delegationFor(parent)
+        if (inherited === null) return
+        child.append('agent-preset/delegation-selection', { presets: [...inherited], source: 'agent' })
+      } catch (error) {
+        // A child is created even when its inherited selection cannot be
+        // recorded; it then keeps the whole deployment menu.
+        ctx.logger.warn(`agent preset delegation inheritance: ${String(error)}`)
+      }
+    })
     ctx.on('session/event', (session, event) => {
       if (event.type === 'agent-preset/selected') ctx.emit('agent-preset/selected', session.id, event.data.agentPreset)
     })
@@ -98,7 +121,10 @@ export class AgentPresetRegistry extends TypertRemoteService {
     const context = this.ctx
     if (!definition.id.trim()) throw new Error('Preset id must not be empty')
     if (this.definitions.has(definition.id)) throw new Error(`Duplicate agent preset: ${definition.id}`)
-    const record: Definition = { config: definition, context, ready: Promise.resolve() }
+    // Resolve the audience once, so every later read sees the same list and an
+    // invalid declaration fails here rather than at its first selection.
+    const config: Definition['config'] = { ...definition, audience: resolvePresetAudience(definition.audience) }
+    const record: Definition = { config, context, ready: Promise.resolve() }
     this.definitions.set(definition.id, record)
     let disposed = false
     const unregister = async (): Promise<void> => {
@@ -124,7 +150,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
       if (problem !== undefined) throw new Error(problem)
       const context = scope.ctx.extend({ baseUrl: record.context.baseUrl })
       const mount = await mountPreset(context, record.config.id, record.config.plugins)
-      const generation: Generation = { scope, key, mount, users: 0, retired: false }
+      const generation: Generation = { scope, key, mount, users: 0, retired: false, audience: record.config.audience }
       context.effect(() => {
         this.generations.set(key, generation)
         return () => { this.generations.delete(key) }
@@ -191,17 +217,17 @@ export class AgentPresetRegistry extends TypertRemoteService {
    * @returns Display metadata and loading diagnostics.
    */
   async list(): Promise<AgentPreset[]> {
-    const rows = await Promise.all([...this.definitions.values()].map(async (record) => {
+    return await Promise.all(this.roster().map(async (record) => {
       const broken = await this.diagnostic(record)
       return {
         id: record.config.id,
+        audience: record.config.audience,
         ...(record.config.name === undefined ? {} : { name: record.config.name }),
         ...(record.config.description === undefined ? {} : { description: record.config.description }),
         ...(record.config.order === undefined ? {} : { order: record.config.order }),
         ...(broken === undefined ? {} : { broken }),
       }
     }))
-    return rows.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.id.localeCompare(b.id))
   }
 
   /** Read the selection roster.
@@ -223,7 +249,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
     if (record === undefined) throw new RemoteError('agent-preset/not-found', `Unknown agent preset: ${wanted}`,
       { agentPreset: wanted, available: [...this.definitions.keys()] })
     const broken = await this.diagnostic(record)
-    return { id: wanted, ...(broken === undefined ? {} : { broken }) }
+    return { id: wanted, audience: record.config.audience, ...(broken === undefined ? {} : { broken }) }
   }
 
   /** Read one declaration's child plugin list as YAML, for viewing only.
@@ -298,7 +324,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
     const generation = await this.retain(id)
     try {
       await this.bind(ctx, generation)
-      return { id: generation.mount.presetId }
+      return { id: generation.mount.presetId, audience: generation.audience }
     } finally {
       generation.users--
       await this.collect(generation)
@@ -342,6 +368,91 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return mount === undefined ? undefined : serviceForMount(this.owner, mount, name)
   }
 
+  /** Registered definitions in roster order: `order`, then id. */
+  private roster(): Definition[] {
+    return [...this.definitions.values()].sort((a, b) =>
+      (a.config.order ?? Infinity) - (b.config.order ?? Infinity) || a.config.id.localeCompare(b.config.id))
+  }
+
+  /**
+   * Read the delegation selection a Session committed to its log, without
+   * activating an Agent for it. The three answers are different facts: `null`
+   * says the Session never committed a selection, which is the one case the
+   * deployment menu answers for; an empty list says the Session committed an
+   * empty selection, which no deployment menu may override; a list is exactly
+   * what the model may name. The registry reports them and leaves the policy to
+   * its consumers.
+   * @param session - Session whose committed delegation selection is read.
+   * @returns a detached copy of the selected preset ids, or null when the Session never committed one.
+   */
+  delegationFor(session: Session): readonly string[] | null {
+    const state = this.agentPresetDelegationProjectionHandle.stateOf(session)
+    return state === null ? null : [...state]
+  }
+
+  /** Read the presets the model may name for delegation, in roster order.
+   * @returns Ids of the registered presets whose audience includes `model`.
+   */
+  delegationMenu(): readonly string[] {
+    return this.roster()
+      .filter(record => record.config.audience.includes('model'))
+      .map(record => record.config.id)
+  }
+
+  /**
+   * Commit the complete set of presets a Session lets the model delegate to.
+   *
+   * The list replaces any earlier selection whole. Only ids this registry
+   * declares with a `model` audience are accepted; an empty list is the
+   * explicit decision to delegate to no preset, which is different from never
+   * having chosen. The decision belongs to the Session's blank window, closed
+   * by the same predicate {@link select} applies.
+   * @param session - Session whose delegation selection is committed.
+   * @param presets - complete set of preset ids the model may name.
+   * @param source - whether the human surface or the agent made the selection.
+   * @throws RemoteError `agent-preset/not-found` for an undeclared id, `agent-preset/invalid` for a
+   *   repeated id or one without a `model` audience, and `agent-preset/locked` once the Session started.
+   */
+  selectDelegation(session: Session, presets: readonly string[], source: 'user' | 'agent'): void {
+    // The closed window is the primary fact: it does not depend on the payload
+    // being valid. The lock reports the preset the Session runs, since no
+    // preset selection is being made here and the detail carries the identity
+    // the log records.
+    this.assertBlank(session, this.presetForSession(session) ?? this.defaultId)
+    const menu = this.delegationMenu()
+    const seen = new Set<string>()
+    for (const id of presets) {
+      if (seen.has(id)) {
+        const reason = `Delegation selection repeats agent preset "${id}"`
+        throw new RemoteError('agent-preset/invalid', reason, { agentPreset: id, reason })
+      }
+      seen.add(id)
+      if (!this.definitions.has(id)) {
+        throw new RemoteError('agent-preset/not-found', `Unknown agent preset: ${id}`,
+          { agentPreset: id, available: [...this.definitions.keys()] })
+      }
+      if (!menu.includes(id)) {
+        const reason = `Agent preset "${id}" declares no "model" audience; delegable presets: ${menu.length === 0 ? 'none' : menu.join(', ')}`
+        throw new RemoteError('agent-preset/invalid', reason, { agentPreset: id, reason })
+      }
+    }
+    session.append('agent-preset/delegation-selection', { presets: [...presets], source })
+  }
+
+  /**
+   * Reject a preset decision for a Session whose conversation has started.
+   * Shared by {@link select} and {@link selectDelegation}: both decide what the
+   * first request may see, and the first turn closes that window.
+   * @param session - Session the decision targets.
+   * @param agentPreset - preset identity the refusal reports.
+   */
+  private assertBlank(session: Session, agentPreset: string): void {
+    const boundary = this.owner.agents.turnBoundaryOf(session)
+    if (boundary.openTurnStartSeq !== null || boundary.lastTurn > 0) {
+      throw new RemoteError('agent-preset/locked', 'This session has already started', { sessionId: session.id, agentPreset })
+    }
+  }
+
   /** Rebind a blank Agent; the caller owns the blank-session check.
    * @param ctx Agent context.
    * @param id Requested preset.
@@ -356,19 +467,45 @@ export class AgentPresetRegistry extends TypertRemoteService {
 
   /** Select a preset before a session starts its first turn. A Session whose
    * log records the preset and whose Agent runs its current revision keeps its
-   * composition; nothing is logged or announced.
+   * composition; nothing is logged or announced. A preset declaring no `user`
+   * audience is never selectable here: only the model may name it.
    * @param agent Target Agent.
    * @param agentPreset Requested identity.
    * @returns Committed preset identity.
    */
   @Remote('select')
   async select(agent: Agent, agentPreset: string): Promise<string> {
+    return await this.swapPreset(agent, agentPreset, true)
+  }
+
+  /**
+   * Rebind a blank Agent to a composition this deployment carries rather than a
+   * person choosing one. Not a Remote: only a mechanism reproducing a Session's
+   * own composition calls it, so the seat's audience rule has no wire bypass.
+   * @param agent - Target Agent.
+   * @param agentPreset - Requested identity.
+   * @returns Committed preset identity.
+   */
+  async selectCarried(agent: Agent, agentPreset: string): Promise<string> {
+    return await this.swapPreset(agent, agentPreset, false)
+  }
+
+  /**
+   * Swap one blank Agent's composition, serialized per Agent.
+   * @param agent - Target Agent.
+   * @param agentPreset - Requested identity.
+   * @param requireUserAudience - Whether a person is choosing, which subjects the id to the audience rule.
+   * @returns Committed preset identity.
+   */
+  private async swapPreset(agent: Agent, agentPreset: string, requireUserAudience: boolean): Promise<string> {
     const turn = (this.switches.get(agent.id) ?? Promise.resolve()).then(async () => {
-      const boundary = this.owner.agents.turnBoundaryOf(agent.session)
-      if (boundary.openTurnStartSeq !== null || boundary.lastTurn > 0) {
-        throw new RemoteError('agent-preset/locked', 'This session has already started', { sessionId: agent.id, agentPreset })
+      this.assertBlank(agent.session, agentPreset)
+      const definition = this.definitions.get(agentPreset)
+      if (requireUserAudience && definition !== undefined && !definition.config.audience.includes('user')) {
+        const reason = `Agent preset "${agentPreset}" is not selectable by a user (audience: ${definition.config.audience.join(', ')})`
+        throw new RemoteError('agent-preset/invalid', reason, { agentPreset, reason })
       }
-      const current = this.definitions.get(agentPreset)?.generation
+      const current = definition?.generation
       if (current !== undefined && this.generationFor(agent.ctx) === current
         && this.agentPresetProjectionHandle.stateOf(agent.session) === agentPreset) return agentPreset
       const preset = await this.recompose(agent.ctx, agentPreset)

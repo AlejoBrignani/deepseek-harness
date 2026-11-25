@@ -47,6 +47,16 @@ The Web definitions come from the `dsh-web-app` bundle. Definitions are ordinary
 
 The registry writes no declarations. The `read` Remote renders one declaration’s child list back as entry-list YAML (`!!js` conditions included) so a client can show what a preset composes; nothing accepts YAML back. A new preset or an override of a shipped one is a bundle patch: an `insert` of a `@deepseek-ai/dsh-agent-preset` row, or a patch keyed by that row’s id, installed into the profile with `plugin_manager`; Creator mode authors such bundles in conversation.
 
+### Delegation selection
+
+The registry owns the durable record of which presets a Session lets the model delegate to. `delegationMenu()` lists the registered ids whose declaration carries the `model` audience, in roster order; that list is the deployment’s delegation ceiling. `delegationFor(session)` reads the Session’s committed selection as a detached copy, or `null` when the Session never committed one.
+
+`selectDelegation(session, presets, source)` commits the complete set, replacing any earlier selection whole, by appending the log-only `agent-preset/delegation-selection` event; `source` records whether the human surface or the agent made the choice. The three answers of `delegationFor` are different facts: `null` says the Session never chose, which is the only case a deployment menu may answer for; `[]` says the Session chose to delegate to nothing, which no deployment menu may override; a list is exactly what the model may name. The decision belongs to the Session’s blank window, and the first turn closes it.
+
+A selection accepts only ids this registry declares with a `model` audience. An undeclared id rejects with `agent-preset/not-found`; a repeated id, or one whose declaration lacks the audience, rejects with `agent-preset/invalid`; any call after the Session started rejects with `agent-preset/locked`. A subagent child that has committed no selection of its own inherits its parent’s as a narrowing, never as a widening: the child may name fewer presets than its own ceiling allows, never one outside it.
+
+The `agentPresetDelegation` projection is host-only. It gates the delegation tool’s execution for that Session and is not published to clients.
+
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
@@ -82,7 +92,7 @@ Activation auditing checks imports, missing services and globally leaked service
 
 #### What the model sees
 
-Nothing directly: the selected preset’s `plugins` own the model-visible tools and prompt sections.
+Nothing directly: the selected preset’s `plugins` own the model-visible tools and prompt sections. A delegation selection is log-only and never enters model history; its only model-visible effect is which `agent_preset` values the delegation tool accepts for that Session.
 
 #### Token effect
 
@@ -97,6 +107,8 @@ Existing Agents retain their plugins and prompts. New Agents build their prefixe
 <a id="known-limitations-and-deferred-work"></a>
 
 - Presets are not security sandboxes: YAML and plugins can execute Host code. A user override replaces the complete child list and does not automatically merge future changes to the builtin list. Old revision implementations are not retained across process restarts.
+- The stored default is not audience-checked. A `selectedDefault` written directly into the `agent-preset-registry` settings namespace takes effect without re-reading the preset’s audience; the Settings surface and the Client store refuse a model-only default before they write it.
+- No shipped Client writes a delegation selection. `selectDelegation` has no caller in `packages/` outside its tests; promoting the subagent editor from the panel experiment into the Web start block stays pending.
 
 <a id="dev-note"></a>
 ### Dev Note

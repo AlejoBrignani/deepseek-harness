@@ -1,5 +1,6 @@
 /**
- * The session-log record of which preset a session actually runs.
+ * The session-log records of which preset a session actually runs and which
+ * presets it lets the model delegate to.
  *
  * The creation header names the preset a session STARTED with, and it is
  * deep-frozen because that is a creation fact. A session may still change
@@ -28,6 +29,21 @@ declare module '@deepseek-ai/dsh-session/types' {
      * "Restoring child composition").
      */
     'agent-preset/selected': { agentPreset: string }
+    /**
+     * The complete set of presets the model may name when this session
+     * delegates, chosen while the session was still blank. Log-only: it never
+     * carries a `surfaceOp` and never enters model history, so it is invisible
+     * to the model it constrains. Required and not ignorable: the set decides
+     * which `agent_preset` values the tool schema accepts and which child
+     * compositions a delegation may mount, so dropping it would silently widen
+     * a resumed or forked session to its deployment menu.
+     */
+    'agent-preset/delegation-selection': {
+      /** Complete selected set; a later event replaces this one. */
+      readonly presets: readonly string[]
+      /** Who changed the selection: the human surface or the agent. */
+      readonly source: 'user' | 'agent'
+    }
   }
 }
 
@@ -44,3 +60,28 @@ export const agentPresetProjectionDefinition = {
   wire: { viewSchema: agentPresetSchema, view: state => state },
   stateVersion: 1,
 } satisfies ProjectionDefinition<'agentPreset', string | null>
+
+const agentPresetDelegationSchema = z.array(z.string()).nullable()
+
+/**
+ * Delegation selection recorded for a Session: `null` until it commits a
+ * selection event, and the committed list after, empty included. The fold
+ * takes the latest event whole, so replayed, forked, and live logs reach the
+ * same state.
+ *
+ * The two absences are deliberately different states. `null` says the Session
+ * never chose, which is the one case a deployment menu may answer for; `[]`
+ * says the Session chose nothing, which no menu may override.
+ *
+ * Host-only: the set gates the delegation tool's schema and execution, so no
+ * client view publishes it.
+ */
+export const agentPresetDelegationProjectionDefinition = {
+  key: 'agentPresetDelegation',
+  stateSchema: agentPresetDelegationSchema,
+  init: () => null,
+  apply: (state, event) => event.type === 'agent-preset/delegation-selection'
+    ? [...event.data.presets]
+    : state,
+  stateVersion: 1,
+} satisfies ProjectionDefinition<'agentPresetDelegation', string[] | null>

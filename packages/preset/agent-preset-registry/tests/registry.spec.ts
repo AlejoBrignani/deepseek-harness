@@ -75,7 +75,7 @@ describe('declarative preset revisions', () => {
     expect(await ctx.agentPresets.resolve('broken')).toMatchObject({ id: 'broken', broken: expect.any(String) as string })
     const scope = createScope(ctx, {})
     await expect(ctx.agentPresets.mount(scope.ctx, 'broken')).rejects.toThrow()
-    expect(await ctx.agentPresets.mount(scope.ctx)).toEqual({ id: 'standard' })
+    expect(await ctx.agentPresets.mount(scope.ctx)).toEqual({ id: 'standard', audience: ['user', 'model'] })
     const roster = await ctx.agentPresets.remoteExportList()
     expect(roster.presets.find(row => row.id === 'standard')?.isDefault).toBe(true)
   })
@@ -84,7 +84,7 @@ describe('declarative preset revisions', () => {
     const ctx = await setup()
     await declare(ctx, contribution('standard'))
     await expect(declare(ctx, contribution('standard'))).rejects.toThrow('Duplicate agent preset')
-    expect(await ctx.agentPresets.resolve()).toEqual({ id: 'standard' })
+    expect(await ctx.agentPresets.resolve()).toEqual({ id: 'standard', audience: ['user', 'model'] })
   })
 
   it('rebinds a blank scope and preserves a child inheriting its former revision', async () => {
@@ -201,7 +201,7 @@ it('waits for a Host provider still activating instead of recording the preset a
   release()
   await hostUpdate
   const lease = await acquiring
-  expect(await ctx.agentPresets.resolve('late')).toEqual({ id: 'late' })
+  expect(await ctx.agentPresets.resolve('late')).toEqual({ id: 'late', audience: ['user', 'model'] })
   expect((await ctx.agentPresets.compositionInventory())[0]).toMatchObject({ id: 'late',
     rows: [expect.objectContaining({ moduleName: plugin('needs-missing'), enabled: true })] })
   await lease[Symbol.asyncDispose]()
@@ -371,7 +371,7 @@ it('does not bind a definition removed while acquisition yields, and disposal is
   await rejection
   await declare(ctx, contribution('standard'))
   await dispose()
-  expect(await ctx.agentPresets.resolve()).toEqual({ id: 'standard' })
+  expect(await ctx.agentPresets.resolve()).toEqual({ id: 'standard', audience: ['user', 'model'] })
 })
 
 it('refuses to inherit a revision owned by a different registry', async () => {

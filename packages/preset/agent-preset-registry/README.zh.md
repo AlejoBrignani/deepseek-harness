@@ -47,6 +47,16 @@ Web 内置定义来自 `dsh-web-app` bundle。定义使用普通插件行；注�
 
 注册表不写入任何声明。`read` Remote 把一条声明的子插件列表按 entry-list YAML 方言（含 `!!js` 条件）渲染回来，供客户端展示 preset 的组成；没有任何接口接受 YAML 写回。新建 preset 或覆盖内置 preset 都是 bundle 补丁：插入一行 `@deepseek-ai/dsh-agent-preset`，或按该行 id 写覆盖补丁，再用 `plugin_manager` 安装到 profile；创造模式在对话中编写这类 bundle。
 
+### 委派选择
+
+注册表持有会话允许模型委派到哪些 preset 的持久记录。`delegationMenu()` 按 roster 顺序列出声明中含 `model` 受众的已注册 id；该列表就是部署的委派上限。`delegationFor(session)` 以分离副本读取会话已提交的选择，会话从未提交时返回 `null`。
+
+`selectDelegation(session, presets, source)` 追加仅日志事件 `agent-preset/delegation-selection` 来提交完整集合，整体替换此前的选择；`source` 记录选择来自人类界面还是智能体。`delegationFor` 的三种答案代表不同事实：`null` 表示会话从未选择，这是部署菜单唯一可以代为回答的情况；`[]` 表示会话选择不委派给任何 preset，任何部署菜单都不得覆盖；列表则正是模型可以指名的集合。该决定属于会话的空白窗口，首个回合即关闭该窗口。
+
+选择只接受本注册表声明了 `model` 受众的 id。未声明的 id 以 `agent-preset/not-found` 拒绝；重复的 id，或声明中不含该受众的 id，以 `agent-preset/invalid` 拒绝；会话开始后的任何调用以 `agent-preset/locked` 拒绝。自身未提交选择的子 Agent 继承父级的选择，且只作为收窄：子级可以指名的 preset 少于其自身上限允许的数量，绝不会超出。
+
+`agentPresetDelegation` 投影仅存在于 Host。它为会话把关委派工具的执行，不发布给客户端。
+
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
@@ -82,7 +92,7 @@ preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔
 
 #### 模型看到的内容
 
-没有直接内容：所选 preset 的 `plugins` 拥有模型可见的工具和提示词片段。
+没有直接内容：所选 preset 的 `plugins` 拥有模型可见的工具和提示词片段。委派选择仅写入日志，从不进入模型历史；它对模型可见的唯一影响是该会话的委派工具接受哪些 `agent_preset` 值。
 
 #### Token 影响
 
@@ -97,6 +107,8 @@ preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔
 <a id="known-limitations-and-deferred-work"></a>
 
 - preset 不是安全沙箱：YAML 及插件可以执行 Host 代码。用户覆盖替换完整子插件列表，不自动合并内置列表的未来更新。进程退出后不保存旧代际的插件实现。
+- 已保存的默认值不校验受众。直接写入 `agent-preset-registry` settings 命名空间的 `selectedDefault` 会直接生效，不会重新读取该 preset 的受众；Settings 界面和客户端 store 会在写入前拒绝仅限模型的默认值。
+- 没有已发布的客户端写入委派选择。`selectDelegation` 在 `packages/` 中除测试外没有调用方；把子 Agent 编辑器从面板实验提升到 Web 启动区块仍属待办。
 
 <a id="dev-note"></a>
 ### 开发备注

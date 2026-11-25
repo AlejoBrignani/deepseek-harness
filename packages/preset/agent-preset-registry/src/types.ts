@@ -1,6 +1,8 @@
 /** Client-safe payloads and event declarations owned by the agent-preset domain. */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { PresetAudience } from './definition.ts'
 
+export type { PresetAudience } from './definition.ts'
 
 /**
  * One declared preset as a client reads it.
@@ -14,6 +16,8 @@ export interface AgentPresetRow {
   readonly name?: string
   /** One sentence on what this preset is for. */
   readonly description?: string
+  /** Audiences this preset is offered to, already defaulted when the declaration named none. */
+  readonly audience: readonly PresetAudience[]
   /** Why this preset cannot compose a session; absent when it can. */
   readonly broken?: string
 }
