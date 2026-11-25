@@ -141,6 +141,7 @@ These limits define when the registry is a poor fit or needs special operational
 - **Providers are queried sequentially** — one slow provider delays every provider registered after it; cancellation stops the caller's wait but cannot terminate work an uncooperative provider keeps running.
 - **Incomplete observations are not retained** — rejected providers are omitted and explicitly supplied candidates remain available only to the current lookup; the registry owns neither a last-good catalog nor per-provider diagnostics.
 - **Duplicate resolution is first-wins** — later lower-priority candidates within a layer are logged and hidden, and a nearer layer shadows a farther one silently; there is no API to inspect all shadowed definitions.
+- **No shipped surface commits a selection** — nothing under `packages/` appends `skill/selection`, and the only caller of `skills.restrict()` outside its tests is a local panel experiment. Until a product surface owns the write, a deployment default answers for every Session.
 
 <a id="dev-note"></a>
 ### Dev Note
