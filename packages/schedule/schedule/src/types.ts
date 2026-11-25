@@ -345,7 +345,11 @@ export type ScheduleTiming =
 export interface ScheduleSessionCreateSpec {
   /** Project directory of the created Session, which joins the Workspace registered there; omission uses the Host project directory. */
   readonly cwd?: string
-  /** Agent preset of the created Session; omission uses the default preset. */
+  /**
+   * Agent preset the created Session reproduces. It is carried from the
+   * scheduling Session's own composition rather than chosen by a person, so the
+   * registry's audience rule does not apply to it; omission uses the default.
+   */
   readonly agentPreset?: string
 }
 

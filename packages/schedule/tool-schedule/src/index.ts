@@ -320,8 +320,10 @@ async function runForCaller<T, const C extends ScheduleToolError['code']>(
 /**
  * Resolve one model target choice to a delivery destination.
  *
- * A created Session uses the caller's working directory and current composed preset; a preset selection in an
- * empty Session changes that composition without rewriting the Session header.
+ * A created Session uses the caller's working directory and reproduces the
+ * caller's current composed preset — a carried composition, not a person's
+ * choice, so the audience rule does not gate it; a preset selection in an empty
+ * Session changes that composition without rewriting the Session header.
  * @param agent - Calling root Agent.
  * @param target - Model target choice.
  * @returns Destination request for the Schedule service.

@@ -470,11 +470,14 @@ export class ScheduleRuntime {
   private async createAgent(sessionId: SessionIdType, create: ScheduleSessionCreateSpec): Promise<Agent> {
     const controller = this.ctx.get('sessionController')
     if (controller === undefined) throw new Error('schedule: no Session creation provider')
-    await controller.create({
+    const request = {
       sessionId,
       ...(create.cwd === undefined ? {} : { cwd: create.cwd }),
       ...(create.agentPreset === undefined ? {} : { agentPreset: create.agentPreset }),
-    })
+    }
+    // A spec preset is the caller's carried composition, not a person's choice:
+    // the deployment's audience rule does not apply to it.
+    await (create.agentPreset === undefined ? controller.create(request) : controller.createCarried(request))
     return this.activate(sessionId)
   }
 

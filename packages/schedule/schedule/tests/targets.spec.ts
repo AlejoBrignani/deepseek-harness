@@ -43,11 +43,14 @@ async function setup(tasks: ScheduleTask[], limits = LIMITS, options: Parameters
     const agent = agents.get(id)
     return agent === undefined ? { error: new RemoteError('session/not-found', `missing ${id}`, { sessionId: id }) } : { agent }
   })
-  test.createSession.mockImplementation(async (request) => {
+  const create = async (request: { sessionId?: SessionId }): Promise<{ sessionId: SessionId }> => {
     if (request.sessionId === undefined) throw new Error('expected reserved Session id')
     agents.set(request.sessionId, agentFor(test.ctx, request.sessionId))
     return { sessionId: request.sessionId }
-  })
+  }
+  // Both creation entry points publish the Session the runtime then resolves.
+  test.createSession.mockImplementation(create)
+  test.createCarried.mockImplementation(create)
   const commit = vi.fn(async (next: ScheduleTask) => {
     const index = tasks.findIndex(item => item.record.id === next.record.id)
     tasks[index] = next
@@ -430,7 +433,7 @@ it('runs a per-occurrence task in a fresh Session while its earlier reminder wai
   expect(tasks[0]?.lastDelivery?.targetSessionId).not.toBe(previous)
 })
 
-it('reuses a pending per-run identity and forwards both optional creation fields', async () => {
+it('carries a target preset through the carried creation entry point', async () => {
   const reserved = SessionId('pending')
   const tasks = [task({ kind: 'new', create: { cwd: '/work', agentPreset: 'minimal' } }, undefined, {
     pendingDelivery: { targetSessionId: reserved },
@@ -438,7 +441,10 @@ it('reuses a pending per-run identity and forwards both optional creation fields
   const test = await setup(tasks)
   test.runtime.requestDrive()
   await vi.advanceTimersByTimeAsync(1000)
-  expect(test.createSession).toHaveBeenCalledExactlyOnceWith({ sessionId: reserved, cwd: '/work', agentPreset: 'minimal' })
+  // A composed preset is reproduced, never chosen: it reaches the controller
+  // through the carried entry point, which the audience rule does not gate.
+  expect(test.createCarried).toHaveBeenCalledExactlyOnceWith({ sessionId: reserved, cwd: '/work', agentPreset: 'minimal' })
+  expect(test.createSession).not.toHaveBeenCalled()
   expect(test.commit).toHaveBeenCalledOnce()
   expect(tasks[0]?.lastDelivery?.targetSessionId).toBe(reserved)
 })

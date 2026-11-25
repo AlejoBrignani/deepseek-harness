@@ -107,10 +107,13 @@ export async function harness(options: {
   const createSession = vi.fn<Context['sessionController']['create']>(async request => ({
     sessionId: request.sessionId ?? SessionId('created-session'),
   }))
+  const createCarried = vi.fn<Context['sessionController']['createCarried']>(async request => ({
+    sessionId: request.sessionId ?? SessionId('created-session'),
+  }))
   // Every Session exists as a top-level stored Session unless a case overrides this observation.
   const stat = vi.fn<Context['sessionPersistence']['stat']>(async sessionId => storedSession(sessionId))
   if (options.sessionController !== false) {
-    ctx.provide('sessionController', { resolveAgent: resolve, create: createSession } as never)
+    ctx.provide('sessionController', { resolveAgent: resolve, create: createSession, createCarried } as never)
   }
   const flush = vi.fn(async () => {})
   ctx.on('session/flush', flush)
@@ -131,7 +134,7 @@ export async function harness(options: {
     if ('error' in result) throw result.error
     return result.agent
   }
-  return { ctx, service: ctx.schedule, pool, resolve, resolveAgent, createSession, stat, flush, fiber }
+  return { ctx, service: ctx.schedule, pool, resolve, resolveAgent, createSession, createCarried, stat, flush, fiber }
 }
 
 /**
