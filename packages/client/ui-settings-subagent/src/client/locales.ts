@@ -20,6 +20,10 @@ export type SubagentSettingsLocaleKey =
   | 'subagentModelSelectionPartial' | 'subagentModelSelectionUnavailable'
   | 'subagentModelSelectionUnavailableGroup' | 'subagentModelSelectionEmpty'
   | 'subagentModelSelectionRequired' | 'subagentModelSelectionConflict' | 'subagentModelSelectionOff'
+  | 'subagentDelegationCeilingTitle' | 'subagentDelegationCeilingEnabled'
+  | 'subagentDelegationCeilingAllowed' | 'subagentDelegationCeilingHint'
+  | 'subagentDelegationCeilingInvalid' | 'subagentDelegationCeilingWithdrawn'
+  | 'subagentDelegationCeilingUnrestricted' | 'subagentDelegationCeilingRestart'
 
 /** English copy. */
 export const en: Record<SubagentSettingsLocaleKey, string> = {
@@ -31,7 +35,7 @@ export const en: Record<SubagentSettingsLocaleKey, string> = {
   saving: 'Saving…',
   saveFailed: 'The deployment did not accept these values; they were left for you to correct.',
   subagentTitle: 'Subagent',
-  subagentDescription: 'Set Subagent recursion depth, count, and models.',
+  subagentDescription: 'Set Subagent recursion depth, count, models, and delegation destinations.',
   subagentLimitsTitle: 'Limits',
   subagentMaxDepth: 'Maximum recursion depth',
   subagentDepthHelpLabel: 'About maximum recursion depth',
@@ -58,6 +62,14 @@ export const en: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionRequired: 'Select at least one model before saving.',
   subagentModelSelectionConflict: 'Settings changed elsewhere. Discard your draft and try again.',
   subagentModelSelectionOff: 'Subagents use configured defaults or inherit the parent agent\'s model. Saved model choices are retained.',
+  subagentDelegationCeilingTitle: 'Delegation destinations',
+  subagentDelegationCeilingEnabled: 'Allow agents to delegate',
+  subagentDelegationCeilingAllowed: 'Allowed Subagent presets',
+  subagentDelegationCeilingHint: 'Preset ids separated by commas.',
+  subagentDelegationCeilingInvalid: 'Enter preset ids separated by commas, with no repeats.',
+  subagentDelegationCeilingWithdrawn: 'Delegation is off: the delegation tools are withdrawn at the next start, and the list below is not read.',
+  subagentDelegationCeilingUnrestricted: 'No limit is set here, so the deployment default applies; with none, agents may delegate to every preset that is a delegation target.',
+  subagentDelegationCeilingRestart: 'A saved change applies to new sessions immediately. The delegation tool schema this process publishes keeps the previous list, and the saved list reaches it in the next process, after a restart.',
 }
 
 /** Simplified Chinese copy. */
@@ -70,7 +82,7 @@ export const zh: Record<SubagentSettingsLocaleKey, string> = {
   saving: '保存中…',
   saveFailed: '本部署没有接受这些值，已保留供你修改。',
   subagentTitle: '子智能体',
-  subagentDescription: '设置子智能体的递归层级、数量和模型。',
+  subagentDescription: '设置子智能体的递归层级、数量、模型和委派目标。',
   subagentLimitsTitle: '运行限制',
   subagentMaxDepth: '最大递归深度',
   subagentDepthHelpLabel: '最大递归深度说明',
@@ -97,6 +109,14 @@ export const zh: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionRequired: '保存前请至少选择一个模型。',
   subagentModelSelectionConflict: '设置已在其他位置更新。请放弃修改后重试。',
   subagentModelSelectionOff: '关闭后，子智能体使用配置的默认模型或继承父 Agent 的模型；已选模型会保留。',
+  subagentDelegationCeilingTitle: '委派目标',
+  subagentDelegationCeilingEnabled: '允许 Agent 委派',
+  subagentDelegationCeilingAllowed: '允许的 Subagent preset',
+  subagentDelegationCeilingHint: 'preset 标识符以逗号分隔。',
+  subagentDelegationCeilingInvalid: '请输入以逗号分隔的 preset 标识符，且不得重复。',
+  subagentDelegationCeilingWithdrawn: '委派已关闭：下次启动会撤下委派工具，下面的列表不会被读取。',
+  subagentDelegationCeilingUnrestricted: '此处未设置限制，因此采用部署的默认值；若部署也没有默认值，Agent 可以委派给任何可作为委派目标的 preset。',
+  subagentDelegationCeilingRestart: '已保存的更改立即应用于新会话。本进程发布的委派工具 schema 仍保留之前的列表，保存的列表要在下一个进程（重启后）才会进入该 schema。',
 }
 
 /**
@@ -118,7 +138,7 @@ export const ja = {
   'saving': '保存中…',
   'saveFailed': 'デプロイメントがこれらの値を受け付けませんでした。修正のため残されています。',
   'subagentTitle': 'サブエージェント',
-  'subagentDescription': 'サブエージェントの再帰深度、数、モデルを設定します。',
+  'subagentDescription': 'サブエージェントの再帰深度、数、モデル、委派先を設定します。',
   'subagentLimitsTitle': '制限',
   'subagentMaxDepth': '最大再帰深度',
   'subagentDepthHelpLabel': '最大再帰深度について',
@@ -145,6 +165,14 @@ export const ja = {
   'subagentModelSelectionRequired': '保存する前に少なくとも1つのモデルを選択してください。',
   'subagentModelSelectionConflict': '設定が別の場所で変更されました。下書きを破棄して再試行してください。',
   'subagentModelSelectionOff': 'サブエージェントは設定済みのデフォルトを使用するか、親エージェントのモデルを継承します。保存済みのモデル選択は保持されます。',
+  'subagentDelegationCeilingTitle': '委派先',
+  subagentDelegationCeilingEnabled: 'エージェントの委派を許可する',
+  'subagentDelegationCeilingAllowed': '許可するサブエージェントのプリセット',
+  'subagentDelegationCeilingHint': 'プリセット ID をカンマで区切ってください。',
+  'subagentDelegationCeilingInvalid': 'プリセット ID をカンマで区切り、重複させないでください。',
+  subagentDelegationCeilingWithdrawn: '委派は無効です。次回の起動で委派ツールが取り下げられ、下のリストは読み取られません。',
+  'subagentDelegationCeilingUnrestricted': 'ここでは制限が設定されていないため、デプロイメントの既定値が適用されます。既定値もない場合、エージェントは委派先となるすべてのプリセットに委派できます。',
+  'subagentDelegationCeilingRestart': '保存した変更は新しいセッションにすぐ適用されます。このプロセスが公開する委派ツールの schema は以前のリストのままで、保存したリストが反映されるのは再起動後の次のプロセスです。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -157,7 +185,7 @@ export const es = {
   saving: 'Guardando…',
   saveFailed: 'El despliegue no aceptó estos valores; quedaron para que usted los corrigiera.',
   subagentTitle: 'Subagente',
-  subagentDescription: 'Establezca la profundidad, el recuento y los modelos de recursividad del subagente.',
+  subagentDescription: 'Establezca la profundidad, el recuento, los modelos y los destinos de delegación del subagente.',
   subagentLimitsTitle: 'Límites',
   subagentMaxDepth: 'Profundidad máxima de recursividad',
   subagentDepthHelpLabel: 'Acerca de la profundidad máxima de recursividad',
@@ -184,6 +212,14 @@ export const es = {
   subagentModelSelectionRequired: 'Seleccione al menos un modelo antes de guardar.',
   subagentModelSelectionConflict: 'La configuración cambió en otros lugares. Descarta tu borrador y vuelve a intentarlo.',
   subagentModelSelectionOff: 'Los subagentes utilizan valores predeterminados configurados o heredan el modelo del agente principal. Las opciones de modelo guardadas se conservan.',
+  subagentDelegationCeilingTitle: 'Destinos de delegación',
+  subagentDelegationCeilingEnabled: 'Permitir que los agentes deleguen',
+  subagentDelegationCeilingAllowed: 'Presets de Subagente permitidos',
+  subagentDelegationCeilingHint: 'Identificadores de preset separados por comas.',
+  subagentDelegationCeilingInvalid: 'Introduzca identificadores de preset separados por comas y sin repeticiones.',
+  subagentDelegationCeilingWithdrawn: 'La delegación está desactivada: el próximo arranque retira las herramientas de delegación y la lista de abajo no se lee.',
+  subagentDelegationCeilingUnrestricted: 'Aquí no hay ningún límite, así que se aplica el valor predeterminado del despliegue; si tampoco lo hay, los agentes pueden delegar a cualquier preset que sea destino de delegación.',
+  subagentDelegationCeilingRestart: 'Un cambio guardado se aplica a las sesiones nuevas de inmediato. El esquema de la herramienta de delegación que publica este proceso conserva la lista anterior, y la lista guardada llega a ese esquema en el proceso siguiente, tras reiniciar.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -196,7 +232,7 @@ export const fr = {
   saving: 'Sauvegarde…',
   saveFailed: "Le déploiement n'a pas accepté ces valeurs ; ils vous ont été laissés à corriger.",
   subagentTitle: 'Sous-agent',
-  subagentDescription: 'Définissez la profondeur, le nombre et les modèles de récursion du sous-agent.',
+  subagentDescription: 'Définissez la profondeur, le nombre, les modèles et les destinations de délégation du sous-agent.',
   subagentLimitsTitle: 'Limites',
   subagentMaxDepth: 'Profondeur de récursion maximale',
   subagentDepthHelpLabel: 'À propos de la profondeur de récursion maximale',
@@ -223,6 +259,14 @@ export const fr = {
   subagentModelSelectionRequired: 'Sélectionnez au moins un modèle avant de sauvegarder.',
   subagentModelSelectionConflict: 'Paramètres modifiés ailleurs. Supprimez votre brouillon et réessayez.',
   subagentModelSelectionOff: "Les sous-agents utilisent les valeurs par défaut configurées ou héritent du modèle de l'agent parent. Les choix de modèles enregistrés sont conservés.",
+  subagentDelegationCeilingTitle: 'Destinations de délégation',
+  subagentDelegationCeilingEnabled: 'Autoriser les agents à déléguer',
+  subagentDelegationCeilingAllowed: 'Presets de sous-agent autorisés',
+  subagentDelegationCeilingHint: 'Identifiants de preset séparés par des virgules.',
+  subagentDelegationCeilingInvalid: 'Entrez des identifiants de preset séparés par des virgules, sans répétition.',
+  subagentDelegationCeilingWithdrawn: 'La délégation est désactivée : le prochain démarrage retire les outils de délégation et la liste ci-dessous n\'est pas lue.',
+  subagentDelegationCeilingUnrestricted: "Aucune limite n'est définie ici, la valeur du déploiement s'applique ; s'il n'en a pas, les agents peuvent déléguer à tout preset qui est une destination de délégation.",
+  subagentDelegationCeilingRestart: "Une modification enregistrée s'applique immédiatement aux nouvelles sessions. Le schéma des outils de délégation publié par ce processus conserve la liste précédente, et la liste enregistrée l'atteint au processus suivant, après un redémarrage.",
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -235,7 +279,7 @@ export const de = {
   saving: 'Speichern…',
   saveFailed: 'Die Bereitstellung hat diese Werte nicht akzeptiert. Sie mussten sie korrigieren.',
   subagentTitle: 'Subagent',
-  subagentDescription: 'Legen Sie die Rekursionstiefe, Anzahl und Modelle des Subagenten fest.',
+  subagentDescription: 'Legen Sie die Rekursionstiefe, Anzahl, Modelle und Delegationsziele des Subagenten fest.',
   subagentLimitsTitle: 'Grenzen',
   subagentMaxDepth: 'Maximale Rekursionstiefe',
   subagentDepthHelpLabel: 'Über maximale Rekursionstiefe',
@@ -262,6 +306,14 @@ export const de = {
   subagentModelSelectionRequired: 'Wählen Sie vor dem Speichern mindestens ein Modell aus.',
   subagentModelSelectionConflict: 'Einstellungen wurden an anderer Stelle geändert. Verwerfen Sie Ihren Entwurf und versuchen Sie es erneut.',
   subagentModelSelectionOff: 'Subagenten verwenden konfigurierte Standardwerte oder erben das Modell des übergeordneten Agenten. Gespeicherte Modellauswahlen bleiben erhalten.',
+  subagentDelegationCeilingTitle: 'Delegationsziele',
+  subagentDelegationCeilingEnabled: 'Agenten dürfen delegieren',
+  subagentDelegationCeilingAllowed: 'Zulässige Subagenten-Presets',
+  subagentDelegationCeilingHint: 'Preset-IDs durch Kommas getrennt.',
+  subagentDelegationCeilingInvalid: 'Geben Sie Preset-IDs durch Kommas getrennt und ohne Wiederholungen ein.',
+  subagentDelegationCeilingWithdrawn: 'Delegation ist aus: Der nächste Start zieht die Delegationswerkzeuge zurück, und die Liste unten wird nicht gelesen.',
+  subagentDelegationCeilingUnrestricted: 'Hier ist keine Begrenzung gesetzt, daher gilt der Bereitstellungswert; gibt es keinen, dürfen Agenten an jedes Preset delegieren, das ein Delegationsziel ist.',
+  subagentDelegationCeilingRestart: 'Eine gespeicherte Änderung gilt sofort für neue Sitzungen. Das Delegationswerkzeug-Schema, das dieser Prozess veröffentlicht, behält die vorherige Liste, und die gespeicherte Liste erreicht es erst im nächsten Prozess, nach einem Neustart.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -274,7 +326,7 @@ export const ru = {
   saving: 'Сохранение…',
   saveFailed: 'Развертывание не приняло эти значения; их оставили вам на исправление.',
   subagentTitle: 'Субагент',
-  subagentDescription: 'Установите глубину рекурсии субагента, количество и модели.',
+  subagentDescription: 'Установите глубину рекурсии субагента, количество, модели и назначения делегирования.',
   subagentLimitsTitle: 'Пределы',
   subagentMaxDepth: 'Максимальная глубина рекурсии',
   subagentDepthHelpLabel: 'О максимальной глубине рекурсии',
@@ -301,6 +353,14 @@ export const ru = {
   subagentModelSelectionRequired: 'Прежде чем сохранить, выберите хотя бы одну модель.',
   subagentModelSelectionConflict: 'Настройки изменены в другом месте. Отмените черновик и повторите попытку.',
   subagentModelSelectionOff: 'Субагенты используют настроенные значения по умолчанию или наследуют модель родительского агента. Сохраненные варианты моделей сохраняются.',
+  subagentDelegationCeilingTitle: 'Назначения делегирования',
+  subagentDelegationCeilingEnabled: 'Разрешить агентам делегировать',
+  subagentDelegationCeilingAllowed: 'Разрешённые пресеты субагентов',
+  subagentDelegationCeilingHint: 'Идентификаторы пресетов через запятую.',
+  subagentDelegationCeilingInvalid: 'Введите идентификаторы пресетов через запятую, без повторов.',
+  subagentDelegationCeilingWithdrawn: 'Делегирование отключено: при следующем запуске инструменты делегирования убираются, и список ниже не читается.',
+  subagentDelegationCeilingUnrestricted: 'Здесь ограничение не задано, поэтому применяется значение развёртывания; если его нет, агенты могут делегировать любому пресету, который является целью делегирования.',
+  subagentDelegationCeilingRestart: 'Сохранённое изменение сразу применяется к новым сеансам. Схема инструментов делегирования, публикуемая этим процессом, сохраняет прежний список, а сохранённый список попадает в неё только в следующем процессе, после перезапуска.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -313,7 +373,7 @@ export const pt = {
   saving: 'Salvando…',
   saveFailed: 'A implantação não aceitou esses valores; eles foram deixados para você corrigir.',
   subagentTitle: 'Subagente',
-  subagentDescription: 'Defina a profundidade, a contagem e os modelos de recursão do subagente.',
+  subagentDescription: 'Defina a profundidade, a contagem, os modelos e os destinos de delegação do subagente.',
   subagentLimitsTitle: 'Limites',
   subagentMaxDepth: 'Profundidade máxima de recursão',
   subagentDepthHelpLabel: 'Sobre a profundidade máxima de recursão',
@@ -340,4 +400,12 @@ export const pt = {
   subagentModelSelectionRequired: 'Selecione pelo menos um modelo antes de salvar.',
   subagentModelSelectionConflict: 'Configurações alteradas em outro lugar. Descarte seu rascunho e tente novamente.',
   subagentModelSelectionOff: 'Os subagentes usam padrões configurados ou herdam o modelo do agente pai. As opções de modelo salvas são mantidas.',
+  subagentDelegationCeilingTitle: 'Destinos de delegação',
+  subagentDelegationCeilingEnabled: 'Permitir que os agentes deleguem',
+  subagentDelegationCeilingAllowed: 'Presets de Subagente permitidos',
+  subagentDelegationCeilingHint: 'Identificadores de preset separados por vírgulas.',
+  subagentDelegationCeilingInvalid: 'Insira identificadores de preset separados por vírgulas e sem repetições.',
+  subagentDelegationCeilingWithdrawn: 'A delegação está desativada: a próxima inicialização remove as ferramentas de delegação e a lista abaixo não é lida.',
+  subagentDelegationCeilingUnrestricted: 'Nenhum limite está definido aqui, então vale o valor da implantação; sem ele, os agentes podem delegar a qualquer preset que seja destino de delegação.',
+  subagentDelegationCeilingRestart: 'Uma alteração salva é aplicada imediatamente às sessões novas. O schema das ferramentas de delegação publicado por este processo mantém a lista anterior, e a lista salva só chega a ele no processo seguinte, após reiniciar.',
 } satisfies Record<keyof typeof en, string>

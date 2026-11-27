@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-settings-subagent"
+    "title": "ui-settings-subagent",
+    "description": "Configure Subagent delegation depth, parallelism, delegation destinations, and optional models."
   }
 }

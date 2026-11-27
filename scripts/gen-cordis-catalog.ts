@@ -134,6 +134,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   storage: 'storage.md',
   storageDomain: 'storage.md',
   subagentModelSelection: 'subagent.md',
+  subagentDelegationCeiling: 'subagent.md',
   subagents: 'subagent.md',
   subprocess: 'subprocess.md',
   systemPrompt: 'system-prompt.md',

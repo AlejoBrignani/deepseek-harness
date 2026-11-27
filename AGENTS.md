@@ -75,6 +75,7 @@ benchmarks/  performance gates
 docs/        Documentation (docs/AGENTS.md)
 scripts/     gates and generators
 website/     VitePress documentation projection
+experiments/ Local experiments, untracked by design (experiments/AGENTS.md)
 ```
 
 Package groups: [packages/README.md](packages/README.md). [Experimental status](packages/experimental/README.md#status) is independent of optional delivery; nonexperimental packages need product use or an explicit [classification](scripts/product-package-policy.ts).

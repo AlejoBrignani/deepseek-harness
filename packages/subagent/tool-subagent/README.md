@@ -50,7 +50,6 @@ Load the subagent service, an in-process or remote backend, and this tool; then 
 | `modelDiscovery` | `false` | Register `list_subagent_models`; enable on one instance per tool scope |
 | `agentOptions` | — | Configured child `provider`, `model`, adapter-owned `reasoningEffort`, and positive `maxTokens` defaults; requires provider `agentOptions` support and overlays any provider-owned route defaults |
 | `agentPreset` | — | Default independent child preset id; requires in-process spawn |
-| `allowedAgentPresets` | — | Non-empty preset-id allowlist exposed as the model's optional `agent_preset` enum; must include `agentPreset` when both are set |
 | `maxDepth` | Host setting (`1`) | Absolute delegation-depth cap (`0` forbids delegation); `'provider-managed'` sends no cap to an out-of-process provider |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-subagent) is the exhaustive source for every accepted field and its JSDoc.
@@ -66,17 +65,32 @@ For every backend, the runtime automatically delivers the completion notice if t
 <a id="selecting-a-child-preset"></a>
 ### Selecting a child preset
 
-Set `agentPreset` to give every child an independent preset by default. Set `allowedAgentPresets` to let the model choose an id through `agent_preset`; without this allowlist, the model cannot override the configured choice. Only in-process spawn supports these options; fork and external backends reject them.
+Set `agentPreset` to give every child an independent preset by default. The model can name an id through `agent_preset` only when the deployment configures a [delegation ceiling](#delegation-ceiling); without one, the model cannot override the configured choice. Only in-process spawn supports these options; fork and external backends reject them.
 
-The `agent_preset` parameter advertises the configured ceiling, the same enum in every Session. A tool definition carries static `parameters` and one registration serves every Session sharing the preset revision, so the enum cannot follow the calling Session; the Session’s committed delegation selection is applied when the call executes. The effective set is that ceiling intersected with the registry’s model-facing menu and then narrowed by the Session’s own selection, keeping the ceiling’s order.
+The `agent_preset` parameter advertises the ceiling sampled at mount, the same enum in every Session. A tool definition carries static `parameters` and one registration serves every Session sharing the preset revision, so the enum cannot follow the calling Session. The effective set is the ceiling intersected with the registry’s model-facing menu and then narrowed by the Session’s own selection, keeping the ceiling’s order; [Delegation ceiling](#delegation-ceiling) owns each plane. A child started without its own selection inherits its parent’s as a narrowing, so it can never name more than its parent could.
 
-A refusal names which fact removed the id. An id the Session’s selection narrowed away reports that the preset is not in this session’s delegation selection; an id no declaration offers to the model reports that it is not delegable in this deployment and points at the preset’s audience and `allowedAgentPresets`. A child started without its own selection inherits the parent’s selection as a narrowing, so it can never name more than its parent could.
+A Session's selection never hides the tool: its explicit decision to delegate to nothing, and a selection whose ids the ceiling no longer offers, both leave the call published and refuse with the plane that excluded the id. Only the deployment's enable switch withdraws the tool, at mount.
 
-The tool is hidden only while the Session's committed delegation selection leaves no effective id: either its explicit decision to delegate to nothing, or a selection whose ids the ceiling does not offer. A Session that never chose, and a deployment ceiling whose ids are all unusable, keep the tool visible so a call names those ids instead of meeting an absence.
-
-Duplicate or empty preset ids fail at load. The selected preset is resolved when a call starts the child; an unknown or unloadable preset returns an errored tool result without starting a child. Creating a parent Agent or switching its preset does not resolve child references. Without either selection field, the tool does not require the preset service. An omitted model choice uses the configured `agentPreset`, or joins the parent's current preset revision when no default is configured. Any explicit id mounts the currently available revision, even when it matches the parent's id.
+A ceiling that repeats an id fails when the setting is read, and the schema rejects an empty id; an empty list restricts nothing, so a list can never silence delegation by accident. The selected preset is resolved when a call starts the child; an unknown or unloadable preset returns an errored tool result without starting a child. Creating a parent Agent or switching its preset does not resolve child references. With neither a ceiling nor `agentPreset`, the tool does not require the preset service. An omitted model choice uses the configured `agentPreset`, or joins the parent's current preset revision when no default is configured. Any explicit id mounts the currently available revision, even when it matches the parent's id.
 
 Compose persona and tools in the [preset plugin list](../../preset/agent-preset-registry/README.md). Tool configuration containing `persona` or `toolFilter` fails at load with a migration error. Local children use the shared [preset restoration rules](../subagent/README.md#restoring-child-composition).
+
+<a id="delegation-ceiling"></a>
+### Delegation ceiling
+
+The ceiling is one deployment setting, not a field of this tool. The `@deepseek-ai/dsh-tool-subagent/delegation-ceiling-settings` plugin provides the `subagentDelegationCeiling` service and serves the `subagent-delegation-ceiling-settings` Settings namespace, whose two fields are the enable switch and the id list. [base/cordis.patch.yml](../../bundle/base/cordis.patch.yml) mounts the row, so every composition that mounts a delegation tool serves the same setting. The two fields mean different things, and neither one can express the other's decision:
+
+| Setting | Offer | Effect on this tool |
+|---|---|---|
+| `delegationEnabled: false` | nothing | withdrawn at mount: no schema, no registration, and no call to reject |
+| `allowedAgentPresets` absent or `[]` | the whole roster with a `model` audience | publishes no `agent_preset` parameter; `agentPreset` still applies |
+| `allowedAgentPresets` a list | exactly that list, as far as the roster answers for it | publishes the list as the `agent_preset` enum, unless the provider composes no independent child preset |
+
+Withdrawal has its own field because an empty list is the natural result of clearing a form: reading it as a withdrawal would let a stray empty id list take delegation away from every Session without a refusal to explain it.
+
+The enum is sampled when the plugin mounts, so it is identical in every Session of the process: each instance samples the same list. An instance whose provider inherits the parent's conversation, or declares no `agentPreset` capability, mounts normally and publishes no parameter: the deployment decision applies to the instances able to honour it. A configured `agentPreset` default still requires such a provider, because it names a child composition the instance must be able to mount. Each new Session records the ceiling it was created under in the log-only `agent-preset/delegation-ceiling` event, declared and projected by [`dsh-agent-preset-registry`](../../preset/agent-preset-registry/src/session.ts), together with the ceiling ids the roster refuses. A child records the narrower of its parent's record and the deployment's current value, so inheritance never widens; a resumed Session keeps what its log carries, and a Session that recorded nothing reads the value in force. A saved Settings change applies to new Sessions at once and reaches the published enum in the next process; nothing republishes a schema this process already published.
+
+A call is admitted against three planes: the ceiling, the roster's model-facing menu, and the Session's committed delegation selection. The schema publishes the ceiling alone; the other two apply when the call executes. A refusal names the plane that excluded the id — the deployment delegation ceiling, the agent preset roster, or this session's delegation selection — and names the ids the call would accept, or says the Session allows none. A ceiling id the roster cannot offer stays in the enum, and the first delegation logs one warning naming it. A configured `agentPreset` outside the ceiling fails the mount, with a message naming the `allowedAgentPresets` list to add it to or the default to drop.
 
 ### Selecting a child LLM
 
@@ -115,7 +129,9 @@ The tool's description derives from `provider.inheritsParentContext`: a fresh ch
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Tool registration, provider lifecycle mirroring, activation requests |
-| [`src/preset-selection.ts`](src/preset-selection.ts) | Preset defaults, model allowlist, and selection guidance |
+| [`src/preset-selection.ts`](src/preset-selection.ts) | Per-call preset validation and selection guidance |
+| [`src/delegation-policy.ts`](src/delegation-policy.ts) | Ceiling, roster, and selection intersection; names the excluding plane |
+| [`src/delegation-ceiling-settings.ts`](src/delegation-ceiling-settings.ts) | Host-owned ceiling; records it in each new Session |
 | [`src/model-selection.ts`](src/model-selection.ts) | Request/config merge and live LLM route preflight |
 | [`src/model-selection-settings.ts`](src/model-selection-settings.ts) | Host-owned opt-in setting sampled for new Sessions |
 | [`src/model-selection-state.ts`](src/model-selection-state.ts) | Session event that records and inherits the sampled decision |
@@ -145,7 +161,7 @@ Read these pages when the package-level contract is not enough; they move from t
 
 #### What the model sees
 
-The generated default [`subagent` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-subagent) appears under the configured tool name while its provider exists. An instance with `modelSelection` adds `provider`, `model`, and `reasoning_effort` plus route guidance in every Session. `allowedAgentPresets` adds the `agent_preset` enum and guidance for the default or inherited selection. That enum is the deployment ceiling and is identical in every Session; a Session’s own delegation selection narrows the accepted ids at execution, not in the schema. Context inheritance and continuation support determine task and follow-up descriptions. Agent restrictions apply to inherited preset delegation tools in schemas, execution, and guidance, including when historical `toolFilter` overrides are restored; sibling Agents remain unaffected. Preset-selection guidance depends only on the tool configuration, so it does not depend on other presets’ declaration order.
+The generated default [`subagent` schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-subagent) appears under the configured tool name while its provider exists. An instance with `modelSelection` adds `provider`, `model`, and `reasoning_effort` plus route guidance in every Session. A configured delegation ceiling adds the `agent_preset` enum and guidance for the default or inherited selection. That enum is the ceiling sampled at mount and is identical in every Session; a Session’s own delegation selection narrows the accepted ids at execution, not in the schema. Context inheritance and continuation support determine task and follow-up descriptions. Agent restrictions apply to inherited preset delegation tools in schemas, execution, and guidance, including when historical `toolFilter` overrides are restored; sibling Agents remain unaffected. Preset-selection guidance depends only on the tool configuration, so it does not depend on other presets’ declaration order.
 
 #### Token effect
 
@@ -153,7 +169,7 @@ Fixed schema cost per parent request, including the optional `name` field; `mode
 
 #### KV Cache effect
 
-Prefix-stable while provider instances and their configuration are unchanged. Adapter catalog changes do not alter the definition. Shipped fork tools omit model-selection fields to preserve reuse of the inherited parent prefix. A custom fork tool may enable selection; changing its route can prevent prefix reuse.
+Prefix-stable while provider instances and their configuration are unchanged. Adapter catalog changes do not alter the definition. The `agent_preset` enum changes only when a new process samples a different ceiling; an edit to the setting does not alter the schema of a running process. Shipped fork tools omit model-selection fields to preserve reuse of the inherited parent prefix. A custom fork tool may enable selection; changing its route can prevent prefix reuse.
 
 ### Model selection and discovery
 
@@ -248,7 +264,9 @@ These limits define what this tool does not return or enforce; they are current 
 
 - **This tool does not wait for results** — use the completion notice or child messages. Programmatic result waiting belongs to the subagent service.
 - **Preset choices omit descriptions** — `agent_preset` exposes ids and default or inheritance guidance only. The schema does not read candidate preset documents, so registration is independent of their declaration order. Use ids that convey each candidate's purpose.
-- **The `agent_preset` enum shows the deployment ceiling** — the same values appear in every Session, because one static `parameters` object serves them all. A Session’s narrowed selection is enforced at execution, where a narrowed-away id is refused with a message naming the Session’s selection rather than the tool’s absence.
+- **The `agent_preset` enum shows the ceiling, not the effective set** — the same values appear in every Session, because the schema is static and every instance samples the same list, and a Settings change reaches that enum only in the next process. The Session’s selection is enforced at execution, where a narrowed-away id is refused with a message naming the plane that removed it rather than the tool’s absence.
+- **A Session keeps the ceiling it recorded** — the value is copied into the Session log at creation, so narrowing the deployment setting does not narrow a Session that already recorded a wider ceiling. A Session that recorded none reads the value in force, including one resumed in a later process.
+- **The ceiling is deployment-wide** — every delegation tool instance in the process samples the same list, because they read one service. A different ceiling is a different profile, not a per-tool or per-preset field.
 - **Preset references are checked on delegation** — Host-mounted and preset-mounted tools both resolve the target when starting a child. A target can be declared or replaced after tool registration, so loading the tool cannot establish its availability for a later call. Misspelled or unavailable ids remain undetected until selected; that call returns an error.
 - **Shipped fork tools omit model selection** — their configuration leaves `modelSelection` disabled to preserve inherited-prefix reuse. Custom fork tools may enable it under the same Session authorization and adapter validation as other delegation tools.
 - **Depth caps are fixed per instance** — another cap requires another distinctly named tool. Child personas and tools belong to the selected Agent Preset. Explicit LLM selection requires `modelSelection` and is restricted to the Session’s authorized routes, or the current parent route without an enabled policy.

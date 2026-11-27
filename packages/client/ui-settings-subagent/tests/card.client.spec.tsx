@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SubagentCard, type SubagentCardProps } from '../src/client/SubagentCard.tsx'
+import type { SubagentDelegationCeilingCardState } from '../src/client/subagent-delegation-ceiling-card-controller.ts'
 import type { SubagentLimitsCardState } from '../src/client/subagent-limits-card-controller.ts'
 import type { SettingsFieldState, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SubagentModelSelectionCardState } from '../src/client/subagent-model-selection-card-controller.ts'
@@ -35,6 +36,7 @@ function renderSubagent(
   limitState: Partial<SubagentLimitsCardState> = {},
   modelState: Partial<SubagentModelSelectionCardState> = {},
   view: ConfigView = 'page',
+  ceilingState: Partial<SubagentDelegationCeilingCardState> = { available: false },
 ) {
   const limits = createSnapshotStore<SubagentLimitsCardState>({
     ...settled,
@@ -51,12 +53,22 @@ function renderSubagent(
     conflicted: false,
     ...modelState,
   })
+  const ceiling = createSnapshotStore<SubagentDelegationCeilingCardState>({
+    ...settled,
+    delegationEnabled: true,
+    text: '',
+    overridden: false,
+    ...ceilingState,
+  })
   const actions = {
     editLimit: vi.fn(),
     resetLimit: vi.fn(),
     toggleEnabled: vi.fn(),
     toggleModel: vi.fn(),
     retryCatalog: vi.fn(),
+    toggleDelegation: vi.fn(),
+    editPresets: vi.fn(),
+    resetCeiling: vi.fn(),
     save: vi.fn(),
     discard: vi.fn(),
   }
@@ -66,13 +78,21 @@ function renderSubagent(
     t,
     useSubagentLimitsCard: bindSnapshotSelector(limits),
     useSubagentModelSelectionCard: bindSnapshotSelector(models),
+    useSubagentDelegationCeilingCard: bindSnapshotSelector(ceiling),
   } as SubagentCardProps
   render(<SubagentCard {...props} />)
-  return { actions, limits, models }
+  return { actions, limits, models, ceiling }
 }
 
 function renderSubagentModelSelection(state: Partial<SubagentModelSelectionCardState> = {}, view: ConfigView = 'page') {
   return renderSubagent({ available: false }, state, view).actions
+}
+
+function renderSubagentCeiling(
+  state: Partial<SubagentDelegationCeilingCardState> = {},
+  view: ConfigView = 'page',
+) {
+  return renderSubagent({ available: false }, { available: false }, view, state)
 }
 
 describe('Subagent model selection fields', () => {
@@ -175,6 +195,67 @@ describe('Subagent model selection fields', () => {
     expect(control.disabled).toBe(true)
     fireEvent.click(control)
     expect(actions.toggleEnabled).not.toHaveBeenCalled()
+  })
+})
+
+describe('Subagent delegation ceiling fields', () => {
+  it('states when a saved change applies and that an empty list restricts nothing', () => {
+    renderSubagentCeiling({ delegationEnabled: true, text: '' })
+
+    expect(screen.getByRole('switch', { name: en.subagentDelegationCeilingEnabled }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText(en.subagentDelegationCeilingRestart)).toBeTruthy()
+    expect(screen.getByText(en.subagentDelegationCeilingUnrestricted)).toBeTruthy()
+  })
+
+  it('keeps the ids editable and shows no withdrawn notice while delegation is on', () => {
+    renderSubagentCeiling({ delegationEnabled: true, text: 'alpha' })
+
+    expect((screen.getByLabelText(en.subagentDelegationCeilingAllowed) as HTMLInputElement).disabled).toBe(false)
+    expect(screen.queryByText(en.subagentDelegationCeilingWithdrawn)).toBeNull()
+  })
+
+  it('says delegation is withdrawn and hides the ids when the switch is off', () => {
+    renderSubagentCeiling({ delegationEnabled: false })
+
+    expect(screen.getByText(en.subagentDelegationCeilingWithdrawn)).toBeTruthy()
+    expect(screen.queryByLabelText(en.subagentDelegationCeilingAllowed)).toBeNull()
+  })
+
+  it('switches delegation, edits the ids, and resets an override', () => {
+    const { actions } = renderSubagentCeiling({ delegationEnabled: true, text: 'alpha', overridden: true })
+
+    fireEvent.click(screen.getByRole('switch', { name: en.subagentDelegationCeilingEnabled }))
+    fireEvent.change(screen.getByLabelText(en.subagentDelegationCeilingAllowed), { target: { value: 'alpha, beta' } })
+    fireEvent.click(screen.getByRole('button', { name: en.reset }))
+
+    expect(actions.toggleDelegation).toHaveBeenCalledOnce()
+    expect(actions.editPresets).toHaveBeenCalledWith('alpha, beta')
+    expect(actions.resetCeiling).toHaveBeenCalledOnce()
+  })
+
+  it('blocks the save on an invalid draft and keeps the message tied to the field', () => {
+    renderSubagentCeiling({ delegationEnabled: true, text: 'alpha, alpha', invalid: true, dirty: true })
+
+    const field = screen.getByLabelText(en.subagentDelegationCeilingAllowed)
+    const messageId = field.getAttribute('aria-describedby')!
+
+    expect(document.getElementById(messageId)?.textContent).toBe(en.subagentDelegationCeilingInvalid)
+    expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', true)
+  })
+
+  it('renders only the ceiling when the Host serves no other section', () => {
+    renderSubagentCeiling({ delegationEnabled: true })
+
+    expect(screen.getByRole('heading', { name: en.subagentDelegationCeilingTitle })).toBeTruthy()
+    expect(screen.queryByLabelText(en.subagentMaxDepth)).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('locks the ceiling while a save is in flight', () => {
+    renderSubagentCeiling({ delegationEnabled: true, text: 'alpha', saving: true })
+
+    expect((screen.getByLabelText(en.subagentDelegationCeilingAllowed) as HTMLInputElement).disabled).toBe(true)
+    expect(screen.getByRole('switch').hasAttribute('disabled')).toBe(true)
   })
 })
 

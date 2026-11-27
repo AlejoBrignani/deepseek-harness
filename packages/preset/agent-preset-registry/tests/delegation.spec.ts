@@ -1,7 +1,8 @@
 /**
  * Preset audiences and the durable per-Session delegation selection: the menu
  * a deployment offers the model, the three states a Session's own selection can
- * be in, and the blank-window lock both selections share.
+ * be in, the blank-window lock both selections share, and the one exception
+ * that lets a stranded Session select again.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -149,6 +150,154 @@ describe('delegation selection', () => {
     recorded.session.append('turn/start', { turn: 1 })
     expect(() => { ctx.agentPresets.selectDelegation(recorded.session, ['specialist'], 'user') }).toThrow('already started')
     expect(ctx.agentPresets.delegationFor(recorded.session)).toBeNull()
+  })
+})
+
+describe('stranded delegation repair', () => {
+  /** The thrown refusal, so a test can assert its stable code and not only its message. */
+  function refusal(run: () => void): unknown {
+    try { run() } catch (error) { return error }
+    return undefined
+  }
+
+  it('admits a reselection after the first turn when the recorded selection names nothing offered', async () => {
+    const ctx = await setup()
+    await declare(ctx, { ...contribution('standard'), audience: ['user'] })
+    await declare(ctx, { ...contribution('reviewer'), order: 1, audience: ['model'] })
+    const retired = await declare(ctx, { ...contribution('retired'), order: 2, audience: ['model'] })
+    const agent = await agentOn(ctx, 'stranded-retired')
+    ctx.agentPresets.selectDelegation(agent.session, ['retired'], 'user')
+    agent.session.append('turn/start', { turn: 1 })
+    // The preset leaves the roster, so the Session's own selection names nothing it offers.
+    await retired.dispose()
+    expect(ctx.agentPresets.delegationMenu()).toEqual(['reviewer'])
+
+    // The repair admits only ids the roster offers the model: a refused payload
+    // writes no event, and the recorded selection stands.
+    expect(() => { ctx.agentPresets.selectDelegation(agent.session, ['standard'], 'user') })
+      .toThrow('Agent preset "standard" declares no "model" audience')
+    expect(() => { ctx.agentPresets.selectDelegation(agent.session, ['absent'], 'user') })
+      .toThrow('Unknown agent preset: absent')
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual(['retired'])
+
+    // The repair is a new event with its own source; the earlier record stands.
+    ctx.agentPresets.selectDelegation(agent.session, ['reviewer'], 'agent')
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual(['reviewer'])
+    expect(agent.session.snapshotEvents()
+      .filter(event => event.type === 'agent-preset/delegation-selection')
+      .map(event => event.data)).toEqual([
+      { presets: ['retired'], source: 'user' },
+      { presets: ['reviewer'], source: 'agent' },
+    ])
+
+    // The exception is spent once the selection names something the roster
+    // offers: the window closes again behind the repair.
+    expect(refusal(() => { ctx.agentPresets.selectDelegation(agent.session, [], 'user') }))
+      .toMatchObject({ code: 'agent-preset/locked' })
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual(['reviewer'])
+  })
+
+  it('admits the repair when the recorded ceiling leaves the selection outside the offer', async () => {
+    const ctx = await setup()
+    await declare(ctx, { ...contribution('standard'), audience: ['user'] })
+    await declare(ctx, { ...contribution('reviewer'), order: 1, audience: ['model'] })
+    await declare(ctx, { ...contribution('writer'), order: 2, audience: ['model'] })
+    const agent = await agentOn(ctx, 'stranded-by-ceiling')
+    // The deployment ceiling offers one id; this Session selected the other one
+    // while it was still blank.
+    agent.session.append('agent-preset/delegation-ceiling', { ceiling: ['writer'], refused: [] })
+    ctx.agentPresets.selectDelegation(agent.session, ['reviewer'], 'user')
+    agent.session.append('turn/start', { turn: 1 })
+    // The roster still declares `reviewer`, so the roster alone would keep the
+    // lock; the ceiling this Session recorded leaves it outside the offer.
+    expect(ctx.agentPresets.delegationMenu()).toEqual(['reviewer', 'writer'])
+
+    ctx.agentPresets.selectDelegation(agent.session, ['writer'], 'agent')
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual(['writer'])
+  })
+
+  it('keeps the lock while the selection still intersects the recorded ceiling', async () => {
+    const ctx = await setup()
+    await declare(ctx, { ...contribution('standard'), audience: ['user'] })
+    await declare(ctx, { ...contribution('reviewer'), order: 1, audience: ['model'] })
+    await declare(ctx, { ...contribution('writer'), order: 2, audience: ['model'] })
+    const agent = await agentOn(ctx, 'ceiling-intersects')
+    agent.session.append('agent-preset/delegation-ceiling', {
+      ceiling: ['reviewer', 'writer'],
+      refused: [],
+    })
+    ctx.agentPresets.selectDelegation(agent.session, ['reviewer'], 'user')
+    agent.session.append('turn/start', { turn: 1 })
+
+    expect(refusal(() => { ctx.agentPresets.selectDelegation(agent.session, ['writer'], 'user') }))
+      .toMatchObject({ code: 'agent-preset/locked', message: 'This session has already started' })
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual(['reviewer'])
+  })
+
+  it('treats a Session that recorded no ceiling as unrestricted', async () => {
+    const ctx = await setup()
+    await declare(ctx, { ...contribution('standard'), audience: ['user'] })
+    await declare(ctx, { ...contribution('reviewer'), order: 1, audience: ['model'] })
+    await declare(ctx, { ...contribution('writer'), order: 2, audience: ['model'] })
+    const agent = await agentOn(ctx, 'ceiling-absent')
+    ctx.agentPresets.selectDelegation(agent.session, ['reviewer'], 'user')
+    agent.session.append('turn/start', { turn: 1 })
+    expect(agent.session.snapshotEvents().some(event => event.type === 'agent-preset/delegation-ceiling'))
+      .toBe(false)
+
+    // No ceiling restricts this Session, so the roster is the whole offer and
+    // one recorded id still names something it may delegate to.
+    expect(refusal(() => { ctx.agentPresets.selectDelegation(agent.session, ['writer'], 'user') }))
+      .toMatchObject({ code: 'agent-preset/locked' })
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual(['reviewer'])
+  })
+
+  it('keeps the lock on an empty selection, which is a decision and not a stranded state', async () => {
+    const ctx = await setup()
+    await declare(ctx, { ...contribution('standard'), audience: ['user'] })
+    await declare(ctx, { ...contribution('specialist'), audience: ['model'] })
+    const agent = await agentOn(ctx, 'stranded-empty')
+    ctx.agentPresets.selectDelegation(agent.session, [], 'user')
+    agent.session.append('turn/start', { turn: 1 })
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual([])
+
+    expect(refusal(() => { ctx.agentPresets.selectDelegation(agent.session, ['specialist'], 'user') }))
+      .toMatchObject({ code: 'agent-preset/locked' })
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual([])
+  })
+
+  it('keeps the lock while any recorded id is still offered', async () => {
+    const ctx = await setup()
+    await declare(ctx, { ...contribution('standard'), audience: ['user'] })
+    await declare(ctx, { ...contribution('specialist'), audience: ['model'] })
+    const retired = await declare(ctx, { ...contribution('retired'), order: 1, audience: ['model'] })
+    const agent = await agentOn(ctx, 'stranded-partial')
+    ctx.agentPresets.selectDelegation(agent.session, ['specialist', 'retired'], 'user')
+    agent.session.append('turn/start', { turn: 1 })
+    // One recorded id leaves the roster; the other still names something offered.
+    await retired.dispose()
+
+    expect(refusal(() => { ctx.agentPresets.selectDelegation(agent.session, ['specialist'], 'user') }))
+      .toMatchObject({ code: 'agent-preset/locked', message: 'This session has already started' })
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual(['specialist', 'retired'])
+  })
+
+  it('leaves the preset identity locked on a stranded session', async () => {
+    const ctx = await setup()
+    await declare(ctx, { ...contribution('standard'), audience: ['user'] })
+    await declare(ctx, { ...contribution('reviewer'), audience: ['model'] })
+    const retired = await declare(ctx, { ...contribution('retired'), order: 1, audience: ['model'] })
+    const agent = await agentOn(ctx, 'stranded-preset')
+    ctx.agentPresets.selectDelegation(agent.session, ['retired'], 'user')
+    agent.session.append('turn/start', { turn: 1 })
+    await retired.dispose()
+
+    // The repair relaxes the delegation selection alone: which composition the
+    // Session runs stays closed to it.
+    await expect(ctx.agentPresets.select(agent, 'standard')).rejects.toThrow('already started')
+    expect(ctx.agentPresets.presetForSession(agent.session)).toBeNull()
+    ctx.agentPresets.selectDelegation(agent.session, ['reviewer'], 'user')
+    expect(ctx.agentPresets.delegationFor(agent.session)).toEqual(['reviewer'])
   })
 })
 

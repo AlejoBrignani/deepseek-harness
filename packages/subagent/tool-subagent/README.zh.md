@@ -50,7 +50,6 @@ kind: "package-reference"
 | `modelDiscovery` | `false` | 注册 `list_subagent_models`；每个工具作用域仅在一个实例上启用 |
 | `agentOptions` | — | 配置的子级 `provider`、`model`、适配器所有的 `reasoningEffort` 与正整数 `maxTokens` 默认值；要求提供方支持 `agentOptions`，并会覆盖提供方持有的路由默认值 |
 | `agentPreset` | — | 独立子级 preset 的默认 id；要求进程内 spawn |
-| `allowedAgentPresets` | — | 非空 preset-id 白名单，作为模型可选的 `agent_preset` 枚举；与 `agentPreset` 同时配置时必须包含后者 |
 | `maxDepth` | Host 设置（`1`） | 绝对委派深度上限（`0` 禁止委派）；`'provider-managed'` 不向进程外提供方发送上限 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-subagent)是每个受支持字段及其 JSDoc 的穷尽式真源。
@@ -66,17 +65,32 @@ kind: "package-reference"
 <a id="selecting-a-child-preset"></a>
 ### 选择子级 preset
 
-设置 `agentPreset`，为每个子级指定默认的独立 preset。设置 `allowedAgentPresets`，允许模型通过 `agent_preset` 选择 id；没有此白名单时，模型不能覆盖配置中的选择。只有进程内 spawn 支持这些选项；fork 与外部后端会拒绝它们。
+设置 `agentPreset`，为每个子级指定默认的独立 preset。只有当部署配置了[委派上限](#delegation-ceiling)时，模型才能通过 `agent_preset` 指定 id；没有上限时，模型不能覆盖配置中的选择。只有进程内 spawn 支持这些选项；fork 与外部后端会拒绝它们。
 
-`agent_preset` 参数公布配置的上限，即在每个 Session 中相同的枚举。工具定义的 `parameters` 是静态的，一份注册服务于共享同一 preset 代际的所有 Session，因此枚举无法跟随调用方 Session；会话已提交的委派选择在调用执行时生效。有效集合是该上限与注册表面向模型的菜单取交集，再由会话自身的选择收窄，并保持上限的顺序。
+`agent_preset` 参数公布在挂载时取样的上限，即在每个 Session 中相同的枚举。工具定义的 `parameters` 是静态的，一份注册服务于共享同一 preset 代际的所有 Session，因此枚举无法跟随调用方 Session。有效集合是该上限与注册表面向模型的菜单取交集，再由会话自身的选择收窄，并保持上限的顺序；三个平面各自归[委派上限](#delegation-ceiling)说明。未自带选择的子级继承父级的选择，且只作为收窄，因此它指名的 preset 绝不会超过父级。
 
-拒绝信息会说明是哪个事实去掉了该 id。被会话选择收窄掉的 id 会说明该 preset 不在本会话的委派选择中；没有任何声明向模型提供的 id 会说明它在本部署中不可委派，并指向该 preset 的受众与 `allowedAgentPresets`。未自带选择的子级继承父级的选择，且只作为收窄，因此它指名的 preset 绝不会超过父级。
+会话的选择从不隐藏工具：明确决定不委派给任何 preset，以及所选 id 均不在上限提供之列，都会让调用保持公开，并以排除该 id 的平面拒绝。只有部署的启用开关会在挂载时撤回工具。
 
-只有当会话已提交的委派选择留不下任何有效 id 时，工具才隐藏：要么是它明确决定不委派给任何 preset，要么是所选 id 均不在上限提供之列。从未选择的会话，以及上限中的 id 全都不可用的部署，都会让工具保持可见，使调用点名这些 id，而不是遇到工具缺席。
-
-重复或空 preset id 在加载时被拒绝。调用启动子级时解析选中的 preset；未知或无法加载的 preset 返回出错的工具结果，不会启动子级。创建父 Agent 或切换其 preset 时不解析子级引用。两个选择字段都省略时，工具不要求 preset 服务。模型省略选择时使用配置的 `agentPreset`；若也没有默认值，则加入父方当前 preset 代际。任何显式 id 都挂载当前可用代际，即使与父方 id 相同。
+上限重复 id 会在读取设置时失败，schema 也拒绝空 id；空列表不构成任何限制，因此列表绝不会意外撤下委派。调用启动子级时解析选中的 preset；未知或无法加载的 preset 返回出错的工具结果，不会启动子级。创建父 Agent 或切换其 preset 时不解析子级引用。既没有上限也没有 `agentPreset` 时，工具不要求 preset 服务。模型省略选择时使用配置的 `agentPreset`；若也没有默认值，则加入父方当前 preset 代际。任何显式 id 都挂载当前可用代际，即使与父方 id 相同。
 
 在 [preset 插件列表](../../preset/agent-preset-registry/README.zh.md)中配置 persona 与工具。包含 `persona` 或 `toolFilter` 的工具配置在加载时会报迁移错误。本地子级采用共享的 [preset 恢复规则](../subagent/README.zh.md#restoring-child-composition)。
+
+<a id="delegation-ceiling"></a>
+### 委派上限
+
+上限是一个部署设置，不是本工具的一个字段。插件 `@deepseek-ai/dsh-tool-subagent/delegation-ceiling-settings` 提供 `subagentDelegationCeiling` 服务，并服务 `subagent-delegation-ceiling-settings` Settings 命名空间，其两个字段是启用开关与 id 列表。[base/cordis.patch.yml](../../bundle/base/cordis.patch.yml) 挂载该行，因此凡挂载委派工具的组合都服务同一个设置。两个字段含义不同，且任何一个都无法表达另一个的决定：
+
+| 设置 | 提供的集合 | 对本工具的影响 |
+|---|---|---|
+| `delegationEnabled: false` | 空 | 挂载时撤回：没有 schema、没有注册，也没有可拒绝的调用 |
+| `allowedAgentPresets` 缺失或 `[]` | 整个带 `model` 受众的 roster | 不公开 `agent_preset` 参数；`agentPreset` 仍然生效 |
+| `allowedAgentPresets` 列表 | 恰好是该列表，前提是 roster 能为它作答 | 把该列表作为 `agent_preset` 枚举公开，除非提供方无法组合独立的子级 preset |
+
+撤回之所以有自己的字段，是因为空列表是清空表单的自然结果：若把它读作撤回，一次误留的空 id 列表就会从每个 Session 手中拿走委派，且没有任何拒绝信息可以解释。
+
+枚举在插件挂载时取样，因此在进程的每个 Session 中完全相同：每个实例取样的是同一份列表。提供方继承父级对话、或未声明 `agentPreset` 能力的实例照常挂载，且不公开该参数：部署决定只作用于能够履行它的实例。配置的 `agentPreset` 默认值仍然要求这样的提供方，因为它指名一个该实例必须能够挂载的子级组合。每个新 Session 都在仅日志事件 `agent-preset/delegation-ceiling` 中记录自己创建时的上限，该事件由 [`dsh-agent-preset-registry`](../../preset/agent-preset-registry/src/session.ts) 声明并投影，同时记录 roster 拒绝的上限 id。子级记录父级记录与部署当前值中更窄的一个，因此继承永不放宽；恢复的 Session 保留其日志中的记录，没有记录的 Session 读取当前值。Settings 中的保存立即作用于新 Session，并在下一个进程才到达已公开的枚举；本进程已公开的 schema 不会被重新发布。
+
+一次调用经三个平面准入：上限、roster 面向模型的菜单，以及 Session 已提交的委派选择。schema 只公开上限；另外两个平面在调用执行时生效。拒绝会点名排除该 id 的平面——部署的委派上限、agent preset roster，或本会话的委派选择——并列出该调用可接受的 id，或在没有可接受 id 时说明本会话不允许任何委派。roster 无法提供的上限 id 仍留在枚举中，首次委派会记录一条点名它的警告。配置的 `agentPreset` 落在上限之外会使挂载失败，消息会点名应把它加入 `allowedAgentPresets` 列表，或去掉该默认值。
 
 ### 选择子级 LLM
 
@@ -115,7 +129,9 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 工具注册、提供方生命周期镜像、activation 请求 |
-| [`src/preset-selection.ts`](src/preset-selection.ts) | preset 默认值、模型白名单与选择引导 |
+| [`src/preset-selection.ts`](src/preset-selection.ts) | 每次调用的 preset 校验与选择引导 |
+| [`src/delegation-policy.ts`](src/delegation-policy.ts) | 上限、roster 与选择的交集；点名排除预设的平面 |
+| [`src/delegation-ceiling-settings.ts`](src/delegation-ceiling-settings.ts) | Host 所有的上限；在每个新 Session 中记录它 |
 | [`src/model-selection.ts`](src/model-selection.ts) | 请求／配置合并与实时 LLM 路由预检 |
 | [`src/model-selection-settings.ts`](src/model-selection-settings.ts) | 为新 Session 读取的宿主所有 opt-in 设置 |
 | [`src/model-selection-state.ts`](src/model-selection-state.ts) | 记录并继承已读取决定的 Session 事件 |
@@ -145,7 +161,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-生成的默认 [`subagent` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-subagent) 在提供方存在时以配置的工具名公开。设置了 `modelSelection` 的实例在每个 Session 中都会增加 `provider`、`model`、`reasoning_effort` 及路由指导。`allowedAgentPresets` 增加 `agent_preset` 枚举及默认或继承选择的引导。该枚举是部署上限，在每个 Session 中完全相同；会话自身的委派选择在执行时收窄可接受的 id，而不改动 schema。上下文继承和继续执行能力决定任务与后续工作描述。Agent 限制同时作用于继承自 preset 的委派工具的 schema、执行入口和指导文本，恢复历史 `toolFilter` 覆盖时也相同；同级 Agent 不受影响。preset 选择提示仅依赖工具配置，因此不依赖其他 preset 的声明顺序。
+生成的默认 [`subagent` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-subagent) 在提供方存在时以配置的工具名公开。设置了 `modelSelection` 的实例在每个 Session 中都会增加 `provider`、`model`、`reasoning_effort` 及路由指导。配置了委派上限时，工具增加 `agent_preset` 枚举及默认或继承选择的引导。该枚举是挂载时取样的上限，在每个 Session 中完全相同；会话自身的委派选择在执行时收窄可接受的 id，而不改动 schema。上下文继承和继续执行能力决定任务与后续工作描述。Agent 限制同时作用于继承自 preset 的委派工具的 schema、执行入口和指导文本，恢复历史 `toolFilter` 覆盖时也相同；同级 Agent 不受影响。preset 选择提示仅依赖工具配置，因此不依赖其他 preset 的声明顺序。
 
 #### Token 影响
 
@@ -153,7 +169,7 @@ kind: "package-reference"
 
 #### KV Cache 影响
 
-只要提供方实例及其配置不变，前缀就保持稳定。适配器目录变化不会改变定义。随附 fork 工具省略模型选择字段，以保留对继承的父级前缀的复用。自定义 fork 工具可以启用选择；更改其路由可能使前缀无法复用。
+只要提供方实例及其配置不变，前缀就保持稳定。适配器目录变化不会改变定义。`agent_preset` 枚举只在新的进程取样到不同上限时改变；修改设置不会改变运行中进程的 schema。随附 fork 工具省略模型选择字段，以保留对继承的父级前缀的复用。自定义 fork 工具可以启用选择；更改其路由可能使前缀无法复用。
 
 ### 模型选择与发现
 
@@ -247,7 +263,9 @@ Delegation depth for `subagent`: current 1, maximum 1, remaining levels 0. Do no
 这些限制说明本工具不返回或不强制执行什么；它们是当前包约束。
 
 - **本工具不等待结果**——使用完成通知或子任务消息。程序化结果等待由 subagent 服务提供。
-- **`agent_preset` 枚举展示部署上限**——由于所有 Session 共用同一个静态 `parameters` 对象，每个 Session 看到相同的值。会话收窄后的选择在执行时生效：被收窄掉的 id 会以指明该会话选择的信息被拒绝，而不是让工具消失。
+- **`agent_preset` 枚举展示上限，而不是有效集合**——schema 是静态的、每个实例取样同一份列表，所以每个 Session 看到相同的值；对设置的修改也只在下一个进程才到达该枚举。会话的选择在执行时生效：被排除的 id 会以点名排除它的平面的信息被拒绝，而不是让工具消失。
+- **Session 保留自己记录的上限**——上限在创建时复制进 Session 日志，因此收窄部署设置不会收窄已经记录更宽上限的 Session。没有记录的 Session 读取当前值，包括在后续进程中恢复的会话。
+- **上限属于整个部署**——进程中的每个委派工具实例都取样同一份列表，因为它们读取同一个服务。不同的上限需要不同的 profile，而不是按工具或按 preset 的字段。
 - **预设选项不含描述**——`agent_preset` 只公开 id 及默认或继承提示。schema 不读取候选预设文档，因此注册不依赖它们的声明顺序。请使用能够表达各候选用途的 id。
 - **预设引用在委派时检查**——Host 挂载和预设内挂载的工具都在启动子级时解析目标。目标可以在工具注册后声明或替换，因此加载工具无法确定后续调用时目标是否可用。拼错或不可用的 id 在被选中前不会被发现；选中它的调用会返回错误。
 - **随附 fork 工具省略模型选择**：其配置保持 `modelSelection` 关闭，以保留对继承前缀的复用。自定义 fork 工具可以启用它，并接受与其他委派工具相同的 Session 授权和适配器校验。

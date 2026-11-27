@@ -22,16 +22,23 @@
       "types": "./lib/types/model-selection-settings.d.ts",
       "default": "./lib/model-selection-settings.js"
     },
+    "./delegation-ceiling-settings": {
+      "types": "./lib/types/delegation-ceiling-settings.d.ts",
+      "default": "./lib/delegation-ceiling-settings.js"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
-    "./model-selection-settings/locale/*.json": "./locale/model-selection-settings/*.json"
+    "./model-selection-settings/locale/*.json": "./locale/model-selection-settings/*.json",
+    "./delegation-ceiling-settings/locale/*.json": "./locale/delegation-ceiling-settings/*.json"
   },
   "files": [
     "locale/*.json",
     "locale/model-selection-settings/*.json",
+    "locale/delegation-ceiling-settings/*.json",
     "lib/index.js",
     "lib/model-selection-settings.js",
+    "lib/delegation-ceiling-settings.js",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
@@ -45,11 +52,6 @@
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
-  },
-  "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-agent-preset-registry": {
-      "optional": true
-    }
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "workspace:~",

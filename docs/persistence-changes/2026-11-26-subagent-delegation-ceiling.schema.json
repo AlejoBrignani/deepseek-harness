@@ -1,0 +1,18 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:agent-preset/delegation-ceiling","kind":"event","event":"agent-preset/delegation-ceiling","surface":false,"digest":"79bd5a2fbf8ae4cb95b92474a70b3a60041d01f3070ac555b93b9cab862c4289"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "21634dbbffb631f2": {"kind":"object","properties":[{"name":"preset","type":"4cd48f3e5108bd6e","optional":false},{"name":"reason","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "79bd5a2fbf8ae4cb": {"kind":"object","properties":[{"name":"data","type":"b1bd33c2e4e29553","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"91e42f0a540d2bb9","optional":false}],"indices":[]},
+    "91e42f0a540d2bb9": {"kind":"literal","value":"agent-preset/delegation-ceiling"},
+    "93c33d9687613293": {"kind":"array","element":"4cd48f3e5108bd6e"},
+    "ad38972b2eec9b0d": {"kind":"array","element":"21634dbbffb631f2"},
+    "b1bd33c2e4e29553": {"kind":"object","properties":[{"name":"ceiling","type":"93c33d9687613293","optional":false},{"name":"refused","type":"ad38972b2eec9b0d","optional":false}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true}
+  }
+}

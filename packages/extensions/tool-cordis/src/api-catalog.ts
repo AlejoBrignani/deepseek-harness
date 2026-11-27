@@ -247,9 +247,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'selectDelegation(session: Session, presets: readonly string[], source: \'user\' | \'agent\'): void',
-        description: 'Commit the complete set of presets a Session lets the model delegate to.\n\nThe list replaces any earlier selection whole. Only ids this registry declares with a `model` audience are accepted; an empty list is the explicit decision to delegate to no preset, which is different from never having chosen. The decision belongs to the Session\'s blank window, closed by the same predicate select applies.',
+        description: 'Commit the complete set of presets a Session lets the model delegate to.\n\nThe list replaces any earlier selection whole. Only ids this registry declares with a `model` audience are accepted; an empty list is the explicit decision to delegate to no preset, which is different from never having chosen. The decision belongs to the Session\'s blank window, closed by the same predicate select applies, with one exception: a Session whose recorded selection names no preset it is offered may select again, because that selection leaves it unable to delegate at all and a later selection is the only way out. The offer is the ceiling its log recorded, narrowed by this roster, which is exactly what the delegation tool accepts from; a roster change and a ceiling change therefore strand a Session the same way, and both are repairable here.',
         parameters: [{ name: 'session', description: 'Session whose delegation selection is committed.' }, { name: 'presets', description: 'complete set of preset ids the model may name.' }, { name: 'source', description: 'whether the human surface or the agent made the selection.' }],
-        throws: ['RemoteError `agent-preset/not-found` for an undeclared id, `agent-preset/invalid` for a repeated id or one without a `model` audience, and `agent-preset/locked` once the Session started.'],
+        throws: ['RemoteError `agent-preset/not-found` for an undeclared id, `agent-preset/invalid` for a repeated id or one without a `model` audience, and `agent-preset/locked` once the Session started, unless its recorded selection is stranded.'],
       },
       {
         signature: 'async recompose(ctx: Context, id: string): Promise<AgentPreset>',
@@ -3698,6 +3698,26 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Close every domain still open on this facility. The unmount path for consumers that never called `Domain.close()` themselves; closing is idempotent, so double-closing an already-closed domain is harmless.',
         parameters: [],
         returns: 'resolution after every unit is released.',
+      },
+    ],
+  },
+  {
+    key: 'subagentDelegationCeiling',
+    summary: 'Host settings owner of the delegation ceiling.',
+    description: 'Host settings owner of the delegation ceiling. It exposes the value a delegation tool samples when it mounts, and records in each new Session the ceiling that Session runs under, so a later deployment edit cannot change what an existing Session may delegate to.\n\nA delegation tool that mounted before this plugin activated samples the ceiling once this one does, so the two may appear in either order in a composition.',
+    methods: [
+      {
+        signature: 'current(): readonly string[] | undefined',
+        description: 'Read the ceiling this deployment configures right now.',
+        parameters: [],
+        returns: 'a detached id list in configured order, or undefined when no ceiling is configured.',
+        throws: ['when the configured list repeats an id.'],
+      },
+      {
+        signature: 'enabled(): boolean',
+        description: 'Read whether this deployment delegates at all.',
+        parameters: [],
+        returns: 'false when the deployment withdrew every delegation tool.',
       },
     ],
   },

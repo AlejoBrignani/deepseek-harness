@@ -659,7 +659,8 @@ serviceFor<K extends string & keyof Context>(agent: { ctx: Context }, name: K): 
  */
 delegationFor(session: Session): readonly string[] | null
 
-/** Read the presets the model may name for delegation, in roster order.
+/**
+ * Read the presets the model may name for delegation, in roster order.
  * @returns Ids of the registered presets whose audience includes `model`.
  */
 delegationMenu(): readonly string[]
@@ -671,12 +672,19 @@ delegationMenu(): readonly string[]
  * declares with a `model` audience are accepted; an empty list is the
  * explicit decision to delegate to no preset, which is different from never
  * having chosen. The decision belongs to the Session's blank window, closed
- * by the same predicate {@link select} applies.
+ * by the same predicate {@link select} applies, with one exception: a Session
+ * whose recorded selection names no preset it is offered may select again,
+ * because that selection leaves it unable to delegate at all and a later
+ * selection is the only way out. The offer is the ceiling its log recorded,
+ * narrowed by this roster, which is exactly what the delegation tool accepts
+ * from; a roster change and a ceiling change therefore strand a Session the
+ * same way, and both are repairable here.
  * @param session - Session whose delegation selection is committed.
  * @param presets - complete set of preset ids the model may name.
  * @param source - whether the human surface or the agent made the selection.
  * @throws RemoteError `agent-preset/not-found` for an undeclared id, `agent-preset/invalid` for a
- *   repeated id or one without a `model` audience, and `agent-preset/locked` once the Session started.
+ *   repeated id or one without a `model` audience, and `agent-preset/locked` once the Session
+ *   started, unless its recorded selection is stranded.
  */
 selectDelegation(session: Session, presets: readonly string[], source: 'user' | 'agent'): void
 

@@ -22,6 +22,7 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `SessionHeader` | header | `1a3440e3577382704d42a6263aa463504eb74c566734a55e9503a63efcd02445` | [`SessionHeader`](#persistence-type-sha256-1a3440e3577382704d42a6263aa463504eb74c566734a55e9503a63efcd02445) |
 | `JsonlHeaderLine` | header | `18ee62b8900a4c3d046700f05d7a4d49d6cab2a660a020c87481d1603dd8bd4f` | [`HeaderLine`](#persistence-type-sha256-18ee62b8900a4c3d046700f05d7a4d49d6cab2a660a020c87481d1603dd8bd4f) |
 | `SessionEventEnvelope` | envelope | `5776e5553ff2dfe3f5bc202dbb1e7c9f93e35a531aebb7764c23b2b6153b2ccc` | [`union (3 variants)`](#persistence-type-sha256-5776e5553ff2dfe3f5bc202dbb1e7c9f93e35a531aebb7764c23b2b6153b2ccc) |
+| `event:agent-preset/delegation-ceiling` | event | `79bd5a2fbf8ae4cb95b92474a70b3a60041d01f3070ac555b93b9cab862c4289` | [`{ type: "agent-preset/delegation-ceiling" }`](#persistence-type-sha256-79bd5a2fbf8ae4cb95b92474a70b3a60041d01f3070ac555b93b9cab862c4289) |
 | `event:agent-preset/delegation-selection` | event | `e9f986aa4dcf75166540d8c308bca291b4c98c75307525bc36c708e6e3bfc2c3` | [`{ type: "agent-preset/delegation-selection" }`](#persistence-type-sha256-e9f986aa4dcf75166540d8c308bca291b4c98c75307525bc36c708e6e3bfc2c3) |
 | `event:agent-preset/selected` | event | `a10c17474eaf2ddab7095a099e0fe3d046fc18e56c3e344fc8894c05ff9ef97b` | [`{ type: "agent-preset/selected" }`](#persistence-type-sha256-a10c17474eaf2ddab7095a099e0fe3d046fc18e56c3e344fc8894c05ff9ef97b) |
 | `event:agent/inbox/spliced` | event | `1682631f010d5ea717d181ed6f4ef46cde08d92a31ab461e7e98edfc98461f85` | [`{ type: "agent/inbox/spliced" }`](#persistence-type-sha256-1682631f010d5ea717d181ed6f4ef46cde08d92a31ab461e7e98edfc98461f85) |
@@ -192,6 +193,30 @@ Source: [`packages/core/agent/src/types.ts:110`](../packages/core/agent/src/type
 
 ### `agent-preset/*`
 
+<a id="agent-presetdelegation-ceiling--log-only"></a>
+
+#### `agent-preset/delegation-ceiling` — log-only
+
+```ts persistence-catalog
+/**
+ * Records the deployment delegation ceiling this Session was created under,
+ * with the ceiling ids the preset roster refuses. Appended once, before the
+ * first model request; absence means the deployment configured no ceiling,
+ * which restricts nothing. A child records the narrower of its parent's
+ * record and the value the deployment carries at that moment, so the
+ * intersection never widens what the parent offered. Log-only: it carries
+ * no `surfaceOp` and never enters model history, so it is invisible to the
+ * model it constrains.
+ *
+ * Required on read, not ignorable: `Session.append` sets no `ignorable`
+ * marker on an in-map event, so a reader that predates this type refuses
+ * the Session instead of skipping the record.
+ */
+'agent-preset/delegation-ceiling': DelegationCeilingState
+```
+
+Source: [`packages/preset/agent-preset-registry/src/session.ts:91`](../packages/preset/agent-preset-registry/src/session.ts)
+
 <a id="agent-presetdelegation-selection--log-only"></a>
 
 #### `agent-preset/delegation-selection` — log-only
@@ -214,7 +239,7 @@ Source: [`packages/core/agent/src/types.ts:110`](../packages/core/agent/src/type
 }
 ```
 
-Source: [`packages/preset/agent-preset-registry/src/session.ts:41`](../packages/preset/agent-preset-registry/src/session.ts)
+Source: [`packages/preset/agent-preset-registry/src/session.ts:71`](../packages/preset/agent-preset-registry/src/session.ts)
 
 <a id="agent-presetselected--log-only"></a>
 
@@ -232,7 +257,7 @@ Source: [`packages/preset/agent-preset-registry/src/session.ts:41`](../packages/
 'agent-preset/selected': { agentPreset: string }
 ```
 
-Source: [`packages/preset/agent-preset-registry/src/session.ts:31`](../packages/preset/agent-preset-registry/src/session.ts)
+Source: [`packages/preset/agent-preset-registry/src/session.ts:61`](../packages/preset/agent-preset-registry/src/session.ts)
 
 ### `approval/*`
 
@@ -1457,6 +1482,14 @@ SHA-256: `fbd2c74b346a1595b376139c587fadd23e4a21acc9c0abce342975b6cfc60986`
 SHA-256: `82470020b5bfcb1a843e2aa05602af7d37df99e82d01f015c7c589ba054fd89d`
 
 `"agent-message"`
+
+<a id="persistence-type-sha256-91e42f0a540d2bb9f147f34fb574c3607c21f8ec50ca8b35a16912a82d3555d8"></a>
+
+### `"agent-preset/delegation-ceiling"`
+
+SHA-256: `91e42f0a540d2bb9f147f34fb574c3607c21f8ec50ca8b35a16912a82d3555d8`
+
+`"agent-preset/delegation-ceiling"`
 
 <a id="persistence-type-sha256-96f5ae960a92bc4b18a76345efaa73f00f9bb2dee6045656ab513223bf9d350c"></a>
 
@@ -3499,6 +3532,48 @@ Sources: [`packages/web/web-search-deepseek/src/provider.ts:55`](../packages/web
 | `apiVersion` | required | `string` |
 | `body` | required | [`{ max_tokens, messages, model, thinking?, … }`](#persistence-type-sha256-9c001ecb5e1d3c3894410db2a1e383842e5f8454fb52182338686158abc1b3ee) |
 | `endpoint` | required | `string` |
+
+<a id="persistence-type-sha256-21634dbbffb631f21eb8a9715b2aed37980fc222e6bacafa7cf5a106391e1c72"></a>
+
+<a id="persistence-type-delegationceilingrefusal"></a>
+
+<a id="persistence-type-packagespresetagent-preset-registrysrcsessiontsdelegationceilingrefusal"></a>
+
+### `DelegationCeilingRefusal`
+
+SHA-256: `21634dbbffb631f21eb8a9715b2aed37980fc222e6bacafa7cf5a106391e1c72`
+
+Sources: [`packages/preset/agent-preset-registry/src/session.ts:27`](../packages/preset/agent-preset-registry/src/session.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `preset` | required | `string` |
+| `reason` | required | `string` |
+
+<a id="persistence-type-sha256-ad38972b2eec9b0d374b1f477a141fc5bb47788723b56de9c1f1b41804fce38c"></a>
+
+### `DelegationCeilingRefusal[]`
+
+SHA-256: `ad38972b2eec9b0d374b1f477a141fc5bb47788723b56de9c1f1b41804fce38c`
+
+Array of [`DelegationCeilingRefusal`](#persistence-type-sha256-21634dbbffb631f21eb8a9715b2aed37980fc222e6bacafa7cf5a106391e1c72).
+
+<a id="persistence-type-sha256-b1bd33c2e4e295533079484aacc50aae0ed26de564c8961db3a48e26a53b1119"></a>
+
+<a id="persistence-type-delegationceilingstate"></a>
+
+<a id="persistence-type-packagespresetagent-preset-registrysrcsessiontsdelegationceilingstate"></a>
+
+### `DelegationCeilingState`
+
+SHA-256: `b1bd33c2e4e295533079484aacc50aae0ed26de564c8961db3a48e26a53b1119`
+
+Sources: [`packages/preset/agent-preset-registry/src/session.ts:35`](../packages/preset/agent-preset-registry/src/session.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `ceiling` | required | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
+| `refused` | required | [`DelegationCeilingRefusal[]`](#persistence-type-sha256-ad38972b2eec9b0d374b1f477a141fc5bb47788723b56de9c1f1b41804fce38c) |
 
 <a id="persistence-type-sha256-824b1d4d4f007bdaa5eee7994a5db3ede7707c6cd2bf8e2509be176c7609e3bc"></a>
 
@@ -5967,7 +6042,7 @@ Sources: [`packages/plan/plan-mode/src/index.ts:53`](../packages/plan/plan-mode/
 
 SHA-256: `6e52dd55a1d48954ed5464ec46fe34d9eb65f709baabc9561e7a279910b0c406`
 
-Sources: [`packages/preset/agent-preset-registry/src/session.ts:31`](../packages/preset/agent-preset-registry/src/session.ts)
+Sources: [`packages/preset/agent-preset-registry/src/session.ts:61`](../packages/preset/agent-preset-registry/src/session.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8157,7 +8232,7 @@ Sources: [`packages/interaction/permission-presets/src/index.ts:53`](../packages
 
 SHA-256: `f95e8ed49f6bf4471af8e98522abcde1bbe360f6ccf02e8bdd1d69f4a6c4aec1`
 
-Sources: [`packages/preset/agent-preset-registry/src/session.ts:41`](../packages/preset/agent-preset-registry/src/session.ts)
+Sources: [`packages/preset/agent-preset-registry/src/session.ts:71`](../packages/preset/agent-preset-registry/src/session.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8307,6 +8382,22 @@ Sources: [`packages/core/session/src/types.ts:294`](../packages/core/session/src
 | Property | Presence | Type |
 |---|---|---|
 | `turn` | required | `number` |
+
+<a id="persistence-type-sha256-79bd5a2fbf8ae4cb95b92474a70b3a60041d01f3070ac555b93b9cab862c4289"></a>
+
+<a id="persistence-type-eventagent-presetdelegation-ceiling"></a>
+
+### `{ type: "agent-preset/delegation-ceiling" }`
+
+SHA-256: `79bd5a2fbf8ae4cb95b92474a70b3a60041d01f3070ac555b93b9cab862c4289`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`DelegationCeilingState`](#persistence-type-sha256-b1bd33c2e4e295533079484aacc50aae0ed26de564c8961db3a48e26a53b1119) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"agent-preset/delegation-ceiling"` |
 
 <a id="persistence-type-sha256-e9f986aa4dcf75166540d8c308bca291b4c98c75307525bc36c708e6e3bfc2c3"></a>
 

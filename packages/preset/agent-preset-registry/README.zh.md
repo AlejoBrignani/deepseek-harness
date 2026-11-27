@@ -49,13 +49,15 @@ Web 内置定义来自 `dsh-web-app` bundle。定义使用普通插件行；注�
 
 ### 委派选择
 
-注册表持有会话允许模型委派到哪些 preset 的持久记录。`delegationMenu()` 按 roster 顺序列出声明中含 `model` 受众的已注册 id；该列表就是部署的委派上限。`delegationFor(session)` 以分离副本读取会话已提交的选择，会话从未提交时返回 `null`。
+注册表持有模型可以指名的 roster，以及会话允许模型委派到其中哪些 preset 的持久记录。`delegationMenu()` 按 roster 顺序列出声明中含 `model` 受众的已注册 id；委派工具会把该列表与部署的委派上限和会话的选择取交集。`delegationFor(session)` 以分离副本读取会话已提交的选择，会话从未提交时返回 `null`。
 
-`selectDelegation(session, presets, source)` 追加仅日志事件 `agent-preset/delegation-selection` 来提交完整集合，整体替换此前的选择；`source` 记录选择来自人类界面还是智能体。`delegationFor` 的三种答案代表不同事实：`null` 表示会话从未选择，这是部署菜单唯一可以代为回答的情况；`[]` 表示会话选择不委派给任何 preset，任何部署菜单都不得覆盖；列表则正是模型可以指名的集合。该决定属于会话的空白窗口，首个回合即关闭该窗口。
+`selectDelegation(session, presets, source)` 追加仅日志事件 `agent-preset/delegation-selection` 来提交完整集合，整体替换此前的选择；`source` 记录选择来自人类界面还是智能体。`delegationFor` 的三种答案代表不同事实：`null` 表示会话从未选择，这是部署菜单唯一可以代为回答的情况；`[]` 表示会话选择不委派给任何 preset，任何部署菜单都不得覆盖；列表则正是模型可以指名的集合。该决定属于会话的空白窗口，首个回合即关闭该窗口，只有一个例外：记录的选择没有指名任何提供给它的 id 的会话，可以在首个回合之后再次选择。该选择让会话完全无法委派，而后来的选择是唯一的出路。判定所用的供给，是它日志记录的上限经本 roster 收窄后的集合，因此 roster 的变化与上限的变化会以同样方式让会话搁浅。
 
-选择只接受本注册表声明了 `model` 受众的 id。未声明的 id 以 `agent-preset/not-found` 拒绝；重复的 id，或声明中不含该受众的 id，以 `agent-preset/invalid` 拒绝；会话开始后的任何调用以 `agent-preset/locked` 拒绝。自身未提交选择的子 Agent 继承父级的选择，且只作为收窄：子级可以指名的 preset 少于其自身上限允许的数量，绝不会超出。
+选择只接受本注册表声明了 `model` 受众的 id。未声明的 id 以 `agent-preset/not-found` 拒绝；重复的 id，或声明中不含该受众的 id，以 `agent-preset/invalid` 拒绝；会话开始后的任何调用以 `agent-preset/locked` 拒绝，除非记录的选择如上述般搁浅。后来的选择会作为携带其 `source` 的新事件追加；它绝不重写先前的记录。自身未提交选择的子 Agent 继承父级的选择，且只作为收窄：子级可以指名的 preset 少于其自身上限允许的数量，绝不会超出。
 
 `agentPresetDelegation` 投影仅存在于 Host。它为会话把关委派工具的执行，不发布给客户端。
+
+本包还声明仅日志事件 `agent-preset/delegation-ceiling` 及其仅存在于 Host 的 `agentPresetDelegationCeiling` 投影。会话在该事件中记录自己创建时的部署上限，只记录一次，并带上 roster 拒绝的上限 id；缺失表示部署未配置任何上限，也就不加限制，而第一条记录生效，因此恢复的会话保留它开始时使用的上限。`delegationCeilingOf(handle, session)` 读回它，`dsh-tool-subagent/delegation-ceiling-settings` 在会话创建时追加它。该事件在读取时是必需的，不可忽略：早于该类型的读取方会拒绝该会话，而不是跳过这条记录。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
@@ -74,6 +76,7 @@ preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔
 | 文件 | 职责 |
 |---|---|
 | [index.ts](src/index.ts) | 注册、代际与 Agent 绑定 |
+| [session.ts](src/session.ts) | preset、委派选择与委派上限的事件和投影 |
 | [mount.ts](src/mount.ts) | 隔离插件树与激活审计 |
 
 </details>
@@ -92,7 +95,7 @@ preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔
 
 #### 模型看到的内容
 
-没有直接内容：所选 preset 的 `plugins` 拥有模型可见的工具和提示词片段。委派选择仅写入日志，从不进入模型历史；它对模型可见的唯一影响是该会话的委派工具接受哪些 `agent_preset` 值。
+没有直接内容：所选 preset 的 `plugins` 拥有模型可见的工具和提示词片段。委派选择与上限记录仅写入日志，从不进入模型历史；它们对模型可见的唯一影响是该会话的委派工具接受哪些 `agent_preset` 值。
 
 #### Token 影响
 

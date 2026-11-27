@@ -381,6 +381,13 @@
       config:
         providerName: fork
 
+    # The deployment delegation ceiling: the preset ids the delegation tools
+    # below publish as `agent_preset`, sampled when this row mounts. An absent
+    # value offers the whole roster; the Settings namespace owns the list, and a
+    # saved change reaches the published enum in the next process.
+    - id: subagent-delegation-ceiling-settings
+      name: '@deepseek-ai/dsh-tool-subagent/delegation-ceiling-settings'
+
     # Continuable background children are selected per delegation tool. The
     # separately loaded follow-up tool registers the one global `send_message`.
     - id: tool-subagent-control

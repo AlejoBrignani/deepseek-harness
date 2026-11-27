@@ -4362,8 +4362,11 @@ export interface Config {
 ```ts config-catalog
 /** Model-facing skill catalog configuration. */
 export interface Config {
-  /** Maximum normalized description length rendered in the session catalog; minimum 3. */
-  catalogDescriptionMaxLength?: number
+  /**
+   * Maximum normalized description length rendered in the session catalog; minimum 3,
+   * or `'none'` to render each description in full.
+   */
+  catalogDescriptionMaxLength?: number | 'none'
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-skill -->
@@ -4394,7 +4397,7 @@ export interface Config {
 
 - `inject`: `tools` · `subagents` · `systemPrompt` · `sessionProjections`
 - `refs`: [`AgentOptions`](subsystems/core.zh.md)
-- `source`: [`packages/subagent/tool-subagent/src/index.ts:49`](../packages/subagent/tool-subagent/src/index.ts)
+- `source`: [`packages/subagent/tool-subagent/src/index.ts:52`](../packages/subagent/tool-subagent/src/index.ts)
 
 ```ts config-catalog
 /** Config: which registered provider this tool delegates to, plus child defaults. */
@@ -4435,12 +4438,10 @@ export interface Config extends PresetSelectionConfig {
   maxDepth?: number | 'provider-managed'
 }
 
-/** Optional default and model-selectable preset ids for a spawn tool. */
+/** Deployment-owned defaults for one delegation tool's preset selection. */
 export interface PresetSelectionConfig {
   /** Default independent preset; omission inherits the parent when the model makes no selection. */
   agentPreset?: string
-  /** Non-empty allowlist exposing agent_preset to the model; omission disables model selection. */
-  allowedAgentPresets?: string[] | undefined
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-subagent -->

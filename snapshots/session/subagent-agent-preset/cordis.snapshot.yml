@@ -1,6 +1,14 @@
 # Replay patch shared by the ordinary headless snapshot composition. The model
 # script comes from the scenario's committed session JSONL.
 
+# The deployment delegation ceiling: the preset ids both delegation tools below
+# publish as `agent_preset`. The base composition mounts this row without a
+# value, so this patch is what gives the scenario one; the tool samples it when
+# it mounts, and each Session records it when the Session is created.
+- id: subagent-delegation-ceiling-settings
+  config:
+    allowedAgentPresets: [reviewer]
+
 - id: llm-deepseek
   name: '@deepseek-ai/dsh-llm-deepseek-api-key'
   disabled: true
@@ -71,7 +79,6 @@
             config:
               provider: spawn
               toolName: reviewer_delegate
-              allowedAgentPresets: [reviewer]
     - id: parent-agent-preset
       name: '../../../packages/test-support/session-snapshot/tests/fixtures/parent-agent-preset.ts'
       config:
@@ -84,4 +91,3 @@
     provider: spawn
     toolName: subagent
     maxDepth: 1
-    allowedAgentPresets: [reviewer]

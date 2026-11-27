@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Subagenteneinstellungen",
-    "description": "Konfigurieren Sie die Delegationstiefe, die Anzahl der Parallelitäten und optionale Modelle."
+    "description": "Konfigurieren Sie die Delegationstiefe, die Anzahl der Parallelitäten, die Delegationsziele und optionale Modelle."
   }
 }

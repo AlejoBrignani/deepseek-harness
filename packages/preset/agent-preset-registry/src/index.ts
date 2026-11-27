@@ -14,11 +14,18 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type { AgentPresetDocument, AgentPresetRoster } from './types.ts'
 import { entryListProblem, resolvePresetAudience, type PresetAudience, type PresetDefinition } from './definition.ts'
 import type { AgentPreset, Config } from './preset.ts'
-import { agentPresetDelegationProjectionDefinition, agentPresetProjectionDefinition } from './session.ts'
+import {
+  agentPresetDelegationProjectionDefinition, agentPresetProjectionDefinition,
+  delegationCeilingOf, delegationCeilingProjectionDefinition, type DelegationCeilingState,
+} from './session.ts'
 import { auditRows, leakedServices, mountPreset, serviceForMount, type PresetMount } from './mount.ts'
 import { activeCompositionModules, definitionComposition, mountedCompositionRows, type AgentPresetComposition, type AgentPresetInspection } from './composition-inventory.ts'
 
-export { agentPresetDelegationProjectionDefinition, agentPresetProjectionDefinition } from './session.ts'
+export {
+  agentPresetDelegationProjectionDefinition, agentPresetProjectionDefinition,
+  DELEGATION_ROSTER_REFUSAL, delegationCeilingOf, delegationCeilingProjectionDefinition,
+  type DelegationCeilingRefusal, type DelegationCeilingState,
+} from './session.ts'
 export {
   DEFAULT_PRESET_AUDIENCE, entryListProblem, resolvePresetAudience,
   type PresetAudience, type PresetDefinition,
@@ -64,6 +71,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   })
   private agentPresetProjectionHandle!: ProjectionHandle<string | null>
   private agentPresetDelegationProjectionHandle!: ProjectionHandle<readonly string[] | null>
+  private agentPresetDelegationCeilingProjectionHandle!: ProjectionHandle<DelegationCeilingState | null>
   private readonly owner: Context
   private readonly definitions = new Map<string, Definition>()
   private readonly generations = new Map<ScopeKey, Generation>()
@@ -79,6 +87,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
     const ctx = this.owner
     this.agentPresetProjectionHandle = await ctx.sessionProjections.register(agentPresetProjectionDefinition)
     this.agentPresetDelegationProjectionHandle = await ctx.sessionProjections.register(agentPresetDelegationProjectionDefinition)
+    this.agentPresetDelegationCeilingProjectionHandle = await ctx.sessionProjections.register(delegationCeilingProjectionDefinition)
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
     ctx.on('agent/created', ({ agent }) => {
       try {
@@ -390,7 +399,20 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return state === null ? null : [...state]
   }
 
-  /** Read the presets the model may name for delegation, in roster order.
+  /**
+   * Read the delegation ceiling a Session recorded. The record is the one the
+   * delegation tool copied into the log at creation, so this package owns no
+   * opinion about the current deployment value: absence means the Session was
+   * created where no ceiling was configured, which restricts nothing.
+   * @param session - Session whose durable ceiling is read.
+   * @returns the recorded ceiling, or null when the Session carries no record.
+   */
+  private delegationCeilingFor(session: Session): DelegationCeilingState | null {
+    return delegationCeilingOf(this.agentPresetDelegationCeilingProjectionHandle, session)
+  }
+
+  /**
+   * Read the presets the model may name for delegation, in roster order.
    * @returns Ids of the registered presets whose audience includes `model`.
    */
   delegationMenu(): readonly string[] {
@@ -400,25 +422,47 @@ export class AgentPresetRegistry extends TypertRemoteService {
   }
 
   /**
+   * Read the presets one Session is offered: the roster narrowed by the
+   * ceiling its log recorded. This is the offer every other delegation plane
+   * intersects, so a Session whose selection is disjoint from it cannot
+   * delegate at all.
+   * @param session - Session whose offer is read.
+   * @returns the offered ids in roster order.
+   */
+  private delegationOffer(session: Session): readonly string[] {
+    const roster = this.delegationMenu()
+    const recorded = this.delegationCeilingFor(session)
+    if (recorded === null) return roster
+    return recorded.ceiling.filter(id => roster.includes(id))
+  }
+
+  /**
    * Commit the complete set of presets a Session lets the model delegate to.
    *
    * The list replaces any earlier selection whole. Only ids this registry
    * declares with a `model` audience are accepted; an empty list is the
    * explicit decision to delegate to no preset, which is different from never
    * having chosen. The decision belongs to the Session's blank window, closed
-   * by the same predicate {@link select} applies.
+   * by the same predicate {@link select} applies, with one exception: a Session
+   * whose recorded selection names no preset it is offered may select again,
+   * because that selection leaves it unable to delegate at all and a later
+   * selection is the only way out. The offer is the ceiling its log recorded,
+   * narrowed by this roster, which is exactly what the delegation tool accepts
+   * from; a roster change and a ceiling change therefore strand a Session the
+   * same way, and both are repairable here.
    * @param session - Session whose delegation selection is committed.
    * @param presets - complete set of preset ids the model may name.
    * @param source - whether the human surface or the agent made the selection.
    * @throws RemoteError `agent-preset/not-found` for an undeclared id, `agent-preset/invalid` for a
-   *   repeated id or one without a `model` audience, and `agent-preset/locked` once the Session started.
+   *   repeated id or one without a `model` audience, and `agent-preset/locked` once the Session
+   *   started, unless its recorded selection is stranded.
    */
   selectDelegation(session: Session, presets: readonly string[], source: 'user' | 'agent'): void {
     // The closed window is the primary fact: it does not depend on the payload
     // being valid. The lock reports the preset the Session runs, since no
     // preset selection is being made here and the detail carries the identity
     // the log records.
-    this.assertBlank(session, this.presetForSession(session) ?? this.defaultId)
+    if (!this.delegationStranded(session)) this.assertBlank(session, this.presetForSession(session) ?? this.defaultId)
     const menu = this.delegationMenu()
     const seen = new Set<string>()
     for (const id of presets) {
@@ -442,7 +486,8 @@ export class AgentPresetRegistry extends TypertRemoteService {
   /**
    * Reject a preset decision for a Session whose conversation has started.
    * Shared by {@link select} and {@link selectDelegation}: both decide what the
-   * first request may see, and the first turn closes that window.
+   * first request may see, and the first turn closes that window. Only
+   * {@link selectDelegation} relaxes it, and only for a stranded selection.
    * @param session - Session the decision targets.
    * @param agentPreset - preset identity the refusal reports.
    */
@@ -451,6 +496,31 @@ export class AgentPresetRegistry extends TypertRemoteService {
     if (boundary.openTurnStartSeq !== null || boundary.lastTurn > 0) {
       throw new RemoteError('agent-preset/locked', 'This session has already started', { sessionId: session.id, agentPreset })
     }
+  }
+
+  /**
+   * Whether a Session's own recorded delegation selection has gone unusable:
+   * it committed one, and no id in it is a preset this Session is offered any
+   * more. That is the state {@link selectDelegation} admits a later selection
+   * for, since the Session cannot delegate and no payload it could send would
+   * change that.
+   *
+   * The offer read here is the deployment ceiling its log recorded, narrowed by
+   * the roster's `model` audience — the same two planes the delegation tool
+   * intersects before the Session's own selection. Comparing against the roster
+   * alone would keep the lock on a Session whose selection a ceiling change
+   * stranded, and it could never delegate again.
+   * @param session - Session whose recorded selection is tested.
+   * @returns true when the Session committed a selection that names nothing it is offered.
+   */
+  private delegationStranded(session: Session): boolean {
+    const recorded = this.delegationFor(session)
+    // An empty list is the Session's own decision to delegate to nothing. It
+    // names nothing because nobody asked it to, so it is not a stranded
+    // selection and the first turn keeps whatever it decided.
+    if (recorded === null || recorded.length === 0) return false
+    const offer = this.delegationOffer(session)
+    return !recorded.some(id => offer.includes(id))
   }
 
   /** Rebind a blank Agent; the caller owns the blank-session check.

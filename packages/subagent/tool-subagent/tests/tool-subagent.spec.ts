@@ -639,6 +639,11 @@ describe('dsh-tool-subagent', () => {
       .rejects.toThrow(/no longer supported; configure persona and tool plugins in an Agent Preset/)
   })
 
+  it('rejects the removed ceiling field instead of silently widening delegation', async () => {
+    await expect(setup({ provider: 'mock', ...{ allowedAgentPresets: ['child'] } }))
+      .rejects.toThrow(/allowedAgentPresets is no longer supported; configure the ceiling with the subagent-delegation-ceiling-settings row/)
+  })
+
   it('an omitted agentOptions does not materialize an empty object onto the request', async () => {
     // An omitted `agentOptions` materializes `{}` without the forced default,
     // which reads as present and puts a dishonest `agentOptions: {}` on every

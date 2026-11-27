@@ -1,9 +1,10 @@
 /**
  * The Subagent settings page, browser half: the delegation limits over the
- * `subagent` namespace and the models agents may choose over the
- * `subagent-model-selection` namespace, on one page with one save. The page
- * registers into the Plugins page's `plugins.item` slot while the Host serves
- * either namespace and shows the sections it serves.
+ * `subagent` namespace, the models agents may choose over the
+ * `subagent-model-selection` namespace, and the delegation ceiling over the
+ * `subagent-delegation-ceiling-settings` namespace, on one page with one save.
+ * The page registers into the Plugins page's `plugins.item` slot while the Host
+ * serves any of the namespaces and shows the sections it serves.
  */
 
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
@@ -19,6 +20,9 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { SubagentCard } from './SubagentCard.tsx'
 import { subagentCardFace } from './subagent-card-controller.ts'
+import {
+  SUBAGENT_DELEGATION_CEILING_NS, SubagentDelegationCeilingCardController,
+} from './subagent-delegation-ceiling-card-controller.ts'
 import { SubagentLimitsCardController } from './subagent-limits-card-controller.ts'
 import {
   SUBAGENT_MODEL_SELECTION_NS, SubagentModelSelectionCardController,
@@ -27,6 +31,9 @@ import { en, ja, es, fr, de, ru, pt, zh, type SubagentSettingsLocaleKey } from '
 
 export type { SubagentCardProps } from './SubagentCard.tsx'
 export type { SubagentCardFace } from './subagent-card-controller.ts'
+export type {
+  SubagentDelegationCeilingCardFace, SubagentDelegationCeilingCardState, SubagentDelegationCeilingSettings,
+} from './subagent-delegation-ceiling-card-controller.ts'
 export type { SubagentLimitsCardFace, SubagentLimitsCardState, SubagentLimitsSettings } from './subagent-limits-card-controller.ts'
 export type {
   SubagentModelSelectionCardFace, SubagentModelSelectionCardState, SubagentModelSelectionSettings,
@@ -53,7 +60,7 @@ export const SUBAGENT_NS = 'subagent'
 export const inject = ['slots', 'locale', 'remote', 'remote.session', 'configForms']
 
 /**
- * Mount the Subagent settings page while the Host serves either of its namespaces.
+ * Mount the Subagent settings page while the Host serves any of its namespaces.
  * @param ctx - the browser plugin context.
  */
 export function apply(ctx: ClientContext): void {
@@ -65,8 +72,12 @@ export function apply(ctx: ClientContext): void {
     ctx.configForms.get(SUBAGENT_MODEL_SELECTION_NS),
     ctx,
   )
+  const ceiling = new SubagentDelegationCeilingCardController(
+    ctx.configForms.get(SUBAGENT_DELEGATION_CEILING_NS),
+  )
   const limitsFace = limits.inject()
   const modelsFace = models.inject()
+  const ceilingFace = ceiling.inject()
   // The model catalogue is not part of any settings section: adapters come and
   // go, and a document commit elsewhere can change which routes are stored.
   ctx.effect(
@@ -82,12 +93,14 @@ export function apply(ctx: ClientContext): void {
     'ui-settings-subagent: connection generation',
   )
   ctx.effect(() => () => { models.dispose() }, 'ui-settings-subagent: model preference')
-  ctx.effect(() => ctx.configForms.whileServed([SUBAGENT_NS, SUBAGENT_MODEL_SELECTION_NS], () => ctx.slots.inject('plugins.item', () => ctx.slots.register({
-    name: 'plugins.item',
-    id: 'subagent',
-    order: 10,
-    label: () => t('subagentTitle'),
-    locale: NS,
-    inject: () => subagentCardFace(limitsFace, modelsFace),
-  }, SubagentCard))), 'ui-settings-subagent: page')
+  ctx.effect(() => () => { ceiling.dispose() }, 'ui-settings-subagent: ceiling preference')
+  ctx.effect(() => ctx.configForms.whileServed([SUBAGENT_NS, SUBAGENT_MODEL_SELECTION_NS, SUBAGENT_DELEGATION_CEILING_NS],
+    () => ctx.slots.inject('plugins.item', () => ctx.slots.register({
+      name: 'plugins.item',
+      id: 'subagent',
+      order: 10,
+      label: () => t('subagentTitle'),
+      locale: NS,
+      inject: () => subagentCardFace(limitsFace, modelsFace, ceilingFace),
+    }, SubagentCard))), 'ui-settings-subagent: page')
 }

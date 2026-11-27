@@ -1,3 +1,10 @@
+# The deployment delegation ceiling: the ids the delegation tools of both
+# presets below publish as `agent_preset`. The base composition mounts this row
+# without a value, so this overlay is what gives the e2e its three-id enum.
+- id: subagent-delegation-ceiling-settings
+  config:
+    allowedAgentPresets: [standard, ptc, minimal]
+
 - insert:
     - id: preset-delegate-a
       name: '@deepseek-ai/dsh-agent-preset'
@@ -7,7 +14,6 @@
           - name: '@deepseek-ai/dsh-tool-subagent'
             config:
               provider: spawn
-              allowedAgentPresets: [standard, ptc, minimal]
           - name: '@deepseek-ai/dsh-tool-subagent'
             config:
               provider: fork
@@ -20,7 +26,6 @@
           - name: '@deepseek-ai/dsh-tool-subagent'
             config:
               provider: spawn
-              allowedAgentPresets: [standard, ptc, minimal]
           - name: '@deepseek-ai/dsh-tool-subagent'
             config:
               provider: fork

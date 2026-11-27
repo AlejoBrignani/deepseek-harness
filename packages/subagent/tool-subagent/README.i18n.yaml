@@ -18,14 +18,17 @@
   en: 93f1701f5209ecb5
   zh: 6310fd012400aead
 /deepseek-ai-dsh-tool-subagent/use-this-package/minimal-configuration:
-  en: 1a23808ca32b8f2d
-  zh: e637a35220da0564
+  en: f192cff419ec967f
+  zh: 280604152109be82
 /deepseek-ai-dsh-tool-subagent/use-this-package/managed-delegation:
   en: 31e50585cfd7e747
   zh: 643d9a9e3643cf55
 /deepseek-ai-dsh-tool-subagent/use-this-package/selecting-a-child-preset:
-  en: 840553c713fb6ec2
-  zh: a97d24a287bf6c40
+  en: caf36134af655c75
+  zh: 2adb594a3e85eefb
+/deepseek-ai-dsh-tool-subagent/use-this-package/delegation-ceiling:
+  en: e0dbabf52bd8316b
+  zh: 63a82f30823e6f2a
 /deepseek-ai-dsh-tool-subagent/use-this-package/selecting-a-child-llm:
   en: fb47e667c543dfc6
   zh: fa450e808dd5dc7f
@@ -45,8 +48,8 @@
   en: 1733728ac5aa6bb0
   zh: 341ffc6e21a289af
 /deepseek-ai-dsh-tool-subagent/understand-the-implementation/source-map:
-  en: 181b32db8839119a
-  zh: a9e8625b236d6fc4
+  en: bf370802a8fd4dd0
+  zh: 59b9efd09258b9ea
 /deepseek-ai-dsh-tool-subagent/further-exploration:
   en: fa3c9a967b636afb
   zh: a9ce930a9766d5cb
@@ -57,14 +60,14 @@
   en: e4c7376d4f29dbd5
   zh: 6b7a9eaf69c9ea53
 /deepseek-ai-dsh-tool-subagent/model-experience/tool-schema/what-the-model-sees:
-  en: 168a58cbc57f1f6d
-  zh: b7e6ae2775e41504
+  en: 6c83a0e04c3fe23b
+  zh: 8439c1662b31d7a2
 /deepseek-ai-dsh-tool-subagent/model-experience/tool-schema/token-effect:
   en: b36081ab5c06241f
   zh: 1e784317ee1fb381
 /deepseek-ai-dsh-tool-subagent/model-experience/tool-schema/kv-cache-effect:
-  en: 5697c49cb84fb2a4
-  zh: b2b8464d3cbabfa5
+  en: 0e31ea189b713e37
+  zh: df1976483880a01b
 /deepseek-ai-dsh-tool-subagent/model-experience/model-selection-and-discovery:
   en: a4ca31b9cbacda6b
   zh: 91ac3e0784a14697
@@ -132,8 +135,8 @@
   en: f5d5f97a153f7c70
   zh: 3d6bc05b9eadfbc2
 /deepseek-ai-dsh-tool-subagent/known-limitations-and-deferred-work:
-  en: ca6d2ef73fa217b1
-  zh: 15737e1430dae4ec
+  en: f91a973a7303e900
+  zh: 1dda772d3468d8f9
 /deepseek-ai-dsh-tool-subagent/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

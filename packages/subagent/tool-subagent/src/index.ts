@@ -8,9 +8,9 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import { delegationCeilingOf, delegationCeilingProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolActivationContext, ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { AgentOptions } from '@deepseek-ai/dsh-agent'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -29,14 +29,17 @@ import {
 } from './model-selection.ts'
 import type { DelegationModelRequest } from './model-selection.ts'
 import { registerListSubagentModels } from './list-models.ts'
+import { SubagentPresetSelection, type PresetSelectionConfig, type PresetSelectionRequest } from './preset-selection.ts'
 import {
-  SubagentPresetSelection, type DelegationAdmission, type PresetSelectionConfig, type PresetSelectionRequest,
-} from './preset-selection.ts'
-import { delegationOffer, effectiveDelegation } from './delegation-policy.ts'
+  delegationOffer,
+  resolveDelegationCeiling,
+  type DelegationAdmission,
+} from './delegation-policy.ts'
 import {
   subagentModelSelectionProjectionDefinition,
   subagentModelSelectionPolicy,
 } from './model-selection-state.ts'
+import type {} from './delegation-ceiling-settings.ts'
 
 export const name = 'tool-subagent'
 export const inject = ['tools', 'subagents', 'systemPrompt', 'sessionProjections']
@@ -101,7 +104,6 @@ export const Config: z<Config> = z.object({
     maxTokens: number
   }),
   agentPreset: z.string().min(1),
-  allowedAgentPresets: (z.array(z.string().min(1)).min(1) as z<string[] | undefined>).default(undefined),
   maxDepth: z.union([z.natural().max(Number.MAX_SAFE_INTEGER), z.const('provider-managed' as const)]),
 })
 
@@ -151,29 +153,50 @@ function providerWording(inheritsConversation: boolean): { description: string; 
  * @returns when the plugin is ready.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
+  // A removed key that reaches this function must fail loudly: an ignored
+  // `allowedAgentPresets` would widen delegation to the whole roster with no
+  // report, which is the opposite of what the profile asked for.
+  if (Object.hasOwn(config, 'allowedAgentPresets')) {
+    throw new Error('tool-subagent: allowedAgentPresets is no longer supported; configure the ceiling with the subagent-delegation-ceiling-settings row')
+  }
   for (const field of ['persona', 'toolFilter']) {
     if (Object.hasOwn(config, field)) {
       throw new Error(`tool-subagent: ${field} is no longer supported; configure persona and tool plugins in an Agent Preset and select it with agentPreset (spawn only)`)
     }
   }
-  const presets = new SubagentPresetSelection(config)
+  // The deployment owner of the ceiling. Sibling plugins activate by service
+  // availability, not composition order, so the owner may not be active yet;
+  // the watch at the end of this function samples it once it is and republishes
+  // the schema. A composition that mounts no owner configures no ceiling.
+  let ceilingOwner = ctx.get('subagentDelegationCeiling')
+  let ceiling = ceilingOwner?.current()
+  const assertCeilingIncludesDefault = (candidate: readonly string[] | undefined): void => {
+    if (candidate === undefined || config.agentPreset === undefined || candidate.includes(config.agentPreset)) return
+    throw new Error(`tool-subagent: agentPreset "${config.agentPreset}" is outside the delegation ceiling this deployment configures; add it to allowedAgentPresets on the subagent-delegation-ceiling-settings row, or omit agentPreset`)
+  }
+  assertCeilingIncludesDefault(ceiling)
+  let presets = new SubagentPresetSelection(config, ceiling)
   if (presets.configured && ctx.get('agentPresets') === undefined) {
     throw new Error('tool-subagent: agent preset selection requires the agent-presets service')
   }
-  // The ceiling is the configured allowlist, or the single configured default.
-  // The roster is read per call: presets may register after this plugin, and a
-  // settled ceiling may still name ids the roster refuses.
-  const ceiling = presets.choices ?? (config.agentPreset === undefined ? [] : [config.agentPreset])
+  // The published enum is the ceiling sampled here, once per mounted instance:
+  // a later settings edit applies to new Sessions and to the next process, not
+  // to a schema this process already published. The roster is read per call:
+  // presets may register after this plugin, and a settled ceiling may still
+  // name ids the roster refuses.
   let reportedUnusable = false
   const admissionFor = (session: Session): DelegationAdmission => {
     const agentPresets = ctx.get('agentPresets')
-    const offer = delegationOffer(ceiling, agentPresets?.delegationMenu() ?? [])
+    const roster = agentPresets?.delegationMenu() ?? []
+    // A Session records the ceiling it was created under; one created before
+    // this deployment configured a ceiling reads the value in force now.
+    const configured = delegationCeilingOf(delegationCeilingHandle, session)?.ceiling ?? ceilingOwner?.current()
+    const offer = delegationOffer(resolveDelegationCeiling(configured, roster), roster)
     if (!reportedUnusable && offer.unusable.length > 0) {
       reportedUnusable = true
       ctx.logger.warn(`tool-subagent: configured agent preset(s) ${offer.unusable.join(', ')} cannot be delegated: the roster declares no such preset, or declares it without a "model" audience`)
     }
-    const selection = agentPresets?.delegationFor(session) ?? null
-    return { effective: effectiveDelegation(offer, selection), narrowed: selection !== null }
+    return { ceiling: configured, roster, selection: agentPresets?.delegationFor(session) ?? null }
   }
   // Direct apply() bypasses Schemastery's numeric constraints. A direct-apply
   // omission stays capless (the schema default only runs through the loader).
@@ -182,6 +205,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   const modelSelectionEnabled = config.modelSelection === true
   const subagentModelSelectionProjectionHandle = await ctx.sessionProjections.register(subagentModelSelectionProjectionDefinition)
+  const delegationCeilingHandle = await ctx.sessionProjections.register(delegationCeilingProjectionDefinition)
 
   const assertSubagentProviderConfiguration = (subagentProvider: SubagentProvider): void => {
     presets.assertProvider(subagentProvider)
@@ -214,10 +238,20 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   if (config.modelDiscovery === true) registerListSubagentModels(ctx, subagentModelSelectionProjectionHandle)
 
   // Load order and HMR replacement can change provider availability while
-  // this fiber remains active.
+  // this fiber remains active. Every caller disposes the published instance
+  // before re-entering `mount`, so the withdrawal check below never leaves a
+  // stale registration behind.
   let mounted: { subagentProvider: SubagentProvider; definition: ToolDefinition; disposeTool: () => void } | undefined
   const mount = (subagentProvider: SubagentProvider): void => {
     assertSubagentProviderConfiguration(subagentProvider)
+    // The deployment switch, not the list, is what withdraws delegation: no
+    // schema, no registration, and no invocation to explain. An empty or
+    // absent list restricts nothing.
+    if (ceilingOwner !== undefined && !ceilingOwner.enabled()) return
+    // The deployment ceiling applies only to an instance that can honour it: a
+    // provider composing no independent child preset keeps its schema without
+    // `agent_preset` and never fails this mount for it.
+    const publishedCeiling = presets.publishesSelection(subagentProvider) ? ceiling : undefined
     const wording = providerWording(subagentProvider.inheritsParentContext)
     const providerRouteDefaults = subagentProvider.agentRouteDefaults
     const selectionDescription = providerRouteDefaults !== undefined
@@ -255,10 +289,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           required: true,
           description: wording.promptDescription,
         },
-        ...presets.choices === undefined ? {} : {
+        ...publishedCeiling === undefined ? {} : {
           agent_preset: {
             type: 'string' as const,
-            enum: [...presets.choices],
+            enum: [...publishedCeiling],
             description: presets.description,
           },
         },
@@ -299,7 +333,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
         const routes = subagentModelSelectionPolicy(subagentModelSelectionProjectionHandle, parent.session)
         const modelSelectionPolicy = routes === undefined ? undefined : { routes }
-        const agentPreset = presets.resolve(args as PresetSelectionRequest, admissionFor(parent.session))
+        const agentPreset = presets.resolve(args as PresetSelectionRequest, admissionFor(parent.session), subagentProvider)
         const modelRequest = args as DelegationModelRequest
         const parentOptions = parentAgentOptionsForDelegation(parent)
         const requiresRoutePreflight = hasDelegationModelRequest(modelRequest)
@@ -354,17 +388,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       },
     })
     const disposeTool = ctx.effect(() => {
-      // The tool disappears only while the Session's own selection leaves no
-      // effective id — the committed-empty list included. A session that never
-      // chose, or a ceiling the roster refuses, keeps the tool declared so its
-      // invocation reports the ids instead of an absence. An unconfigured
-      // instance keeps today's always-visible behavior.
-      const unregister = ctx.tools.register(definition, presets.configured
-        ? { when: (activation: ToolActivationContext) => {
-          const admission = admissionFor(activation.agent.session)
-          return !admission.narrowed || admission.effective.length > 0
-        } }
-        : {})
+      // The tool stays published for every Session, including one whose own
+      // selection leaves no effective id: the invocation then names the plane
+      // that excluded the id instead of the tool going silently absent. Only a
+      // deployment ceiling that offers nothing withdraws it, at mount above.
+      const unregister = ctx.tools.register(definition)
       delegationTools.add(definition)
       return () => {
         delegationTools.delete(definition)
@@ -390,6 +418,26 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   } else {
     // A backend fiber may activate later; a misspelled provider remains visible in this log.
     ctx.logger.info(`subagent provider "${config.provider}" not registered yet; the "${config.toolName ?? 'subagent'}" tool will register when it appears`)
+  }
+  if (ceilingOwner === undefined) {
+    // The ceiling owner is a sibling plugin, and siblings activate by service
+    // availability rather than composition order. Sample it once when it
+    // activates and republish this instance's schema, so a deployment that
+    // configures a ceiling is never observed without its `agent_preset` list.
+    // Only this first sample republishes: an owner reload afterwards keeps the
+    // enum this process already published.
+    ctx.inject(['subagentDelegationCeiling'], (ownerCtx) => {
+      if (ceilingOwner !== undefined) return
+      ceilingOwner = ownerCtx.subagentDelegationCeiling
+      ceiling = ceilingOwner.current()
+      assertCeilingIncludesDefault(ceiling)
+      presets = new SubagentPresetSelection(config, ceiling)
+      const current = mounted
+      if (current === undefined) return
+      current.disposeTool()
+      mounted = undefined
+      mount(current.subagentProvider)
+    })
   }
   ctx.systemPrompt.section({
     name: `tool:${toolName}`,

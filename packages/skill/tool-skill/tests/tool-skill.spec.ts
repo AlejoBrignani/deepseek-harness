@@ -17,7 +17,7 @@ import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import AgentRegistry, { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
-import SkillRegistry from '@deepseek-ai/dsh-skill'
+import SkillRegistry, { escapeText } from '@deepseek-ai/dsh-skill'
 import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
 import * as toolSkill from '@deepseek-ai/dsh-tool-skill'
 
@@ -145,6 +145,11 @@ async function proposeStep(
     { modelSelection: { provider: 'mock', model: 'mock' }, messages, turn: 1, step: 1, signal },
     () => Promise.resolve({ kind: 'enter' as const, messages }),
   )
+}
+
+/** Text blocks of one message joined for content assertions. */
+function textOf(message: Message | undefined): string {
+  return (message?.content ?? []).map(block => block.type === 'text' ? block.text : '').join('\n')
 }
 
 function catalogMessages(session: Session): Extract<SessionEvent, { type: 'user/message' }>[] {
@@ -341,6 +346,42 @@ describe('dsh-tool-skill', () => {
     expect(rendered).not.toContain('Secret body')
     expect(rendered).not.toContain('user-only-skill')
     expect(renderPrompt(await ctx.systemPrompt.assemble({ agent: agentForCwd('/workspace') }))).not.toContain('<available_skills>')
+  })
+
+  it('renders a long catalog description in full when the cap is none', async () => {
+    const home = await tempDir('tool-catalog-unlimited')
+    const ctx = await setup(home, { catalogDescriptionMaxLength: 'none' })
+    const description = 'Use <every> & detail '.repeat(60).trim()
+    expect(description.length).toBeGreaterThan(500)
+    ctx.skills.register({ name: 'long-skill', description, source: 'runtime', content: 'Long body.' })
+
+    const prefix = await composePrefix(ctx, '/workspace')
+
+    expect(prefix[0]?.source).toEqual({
+      kind: 'skill-catalog',
+      form: 'catalog',
+      entries: [{ name: 'long-skill', description }],
+    })
+    expect(textOf(prefix[0])).toContain(`- \`long-skill\`: ${escapeText(description)}\n`)
+    expect(JSON.stringify(prefix)).not.toContain('...')
+  })
+
+  it('truncates a long catalog description at the default cap of 500', async () => {
+    const home = await tempDir('tool-catalog-default-cap')
+    const ctx = await setup(home)
+    const description = 'Use <every> & detail '.repeat(60).trim()
+    ctx.skills.register({ name: 'long-skill', description, source: 'runtime', content: 'Long body.' })
+
+    const prefix = await composePrefix(ctx, '/workspace')
+
+    const expected = `${description.slice(0, 497)}...`
+    expect(expected).toHaveLength(500)
+    expect(prefix[0]?.source).toEqual({
+      kind: 'skill-catalog',
+      form: 'catalog',
+      entries: [{ name: 'long-skill', description: expected }],
+    })
+    expect(textOf(prefix[0])).toContain(`- \`long-skill\`: ${escapeText(expected)}\n`)
   })
 
   it('does not inject a catalog when no model-invocable skills are available', async () => {
@@ -900,7 +941,15 @@ describe('dsh-tool-skill', () => {
     await ctx.plugin(SkillRegistry)
     await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
 
-    await expect(ctx.plugin(toolSkill, { catalogDescriptionMaxLength: 2 })).rejects.toThrow('greater than or equal to 3')
+    await expect(ctx.plugin(toolSkill, { catalogDescriptionMaxLength: 2 }))
+      .rejects.toThrow('$.catalogDescriptionMaxLength expected number | "none" but got 2')
+  })
+
+  it('validates the catalog description cap through the config schema', () => {
+    expect(() => toolSkill.Config({ catalogDescriptionMaxLength: 2 }))
+      .toThrow('$.catalogDescriptionMaxLength expected number | "none" but got 2')
+    expect(toolSkill.Config({ catalogDescriptionMaxLength: 'none' })).toEqual({ catalogDescriptionMaxLength: 'none' })
+    expect(toolSkill.Config({})).toEqual({ catalogDescriptionMaxLength: 500 })
   })
 
   it('loads a skill for the calling agent cwd', async () => {

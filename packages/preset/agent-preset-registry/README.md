@@ -49,13 +49,15 @@ The registry writes no declarations. The `read` Remote renders one declaration�
 
 ### Delegation selection
 
-The registry owns the durable record of which presets a Session lets the model delegate to. `delegationMenu()` lists the registered ids whose declaration carries the `model` audience, in roster order; that list is the deployment’s delegation ceiling. `delegationFor(session)` reads the Session’s committed selection as a detached copy, or `null` when the Session never committed one.
+The registry owns the roster the model may name and the durable record of which of those presets a Session lets it delegate to. `delegationMenu()` lists the registered ids whose declaration carries the `model` audience, in roster order; the delegation tool intersects that list with the deployment ceiling and the Session’s selection. `delegationFor(session)` reads the Session’s committed selection as a detached copy, or `null` when the Session never committed one.
 
-`selectDelegation(session, presets, source)` commits the complete set, replacing any earlier selection whole, by appending the log-only `agent-preset/delegation-selection` event; `source` records whether the human surface or the agent made the choice. The three answers of `delegationFor` are different facts: `null` says the Session never chose, which is the only case a deployment menu may answer for; `[]` says the Session chose to delegate to nothing, which no deployment menu may override; a list is exactly what the model may name. The decision belongs to the Session’s blank window, and the first turn closes it.
+`selectDelegation(session, presets, source)` commits the complete set, replacing any earlier selection whole, by appending the log-only `agent-preset/delegation-selection` event; `source` records whether the human surface or the agent made the choice. The three answers of `delegationFor` are different facts: `null` says the Session never chose, which is the only case a deployment menu may answer for; `[]` says the Session chose to delegate to nothing, which no deployment menu may override; a list is exactly what the model may name. The decision belongs to the Session’s blank window, and the first turn closes it, with one exception: a Session whose recorded selection names no id it is offered may select again after its first turn. That selection leaves it unable to delegate at all, and a later selection is the only way out. The offer it is judged against is the ceiling its log recorded, narrowed by this roster, so a roster change and a ceiling change strand a Session the same way.
 
-A selection accepts only ids this registry declares with a `model` audience. An undeclared id rejects with `agent-preset/not-found`; a repeated id, or one whose declaration lacks the audience, rejects with `agent-preset/invalid`; any call after the Session started rejects with `agent-preset/locked`. A subagent child that has committed no selection of its own inherits its parent’s as a narrowing, never as a widening: the child may name fewer presets than its own ceiling allows, never one outside it.
+A selection accepts only ids this registry declares with a `model` audience. An undeclared id rejects with `agent-preset/not-found`; a repeated id, or one whose declaration lacks the audience, rejects with `agent-preset/invalid`; any call after the Session started rejects with `agent-preset/locked`, unless the recorded selection is stranded as above. A later selection is appended as a new event carrying its `source`; it never rewrites the earlier records. A subagent child that has committed no selection of its own inherits its parent’s as a narrowing, never as a widening: the child may name fewer presets than its own ceiling allows, never one outside it.
 
 The `agentPresetDelegation` projection is host-only. It gates the delegation tool’s execution for that Session and is not published to clients.
+
+The package also declares the log-only `agent-preset/delegation-ceiling` event and its host-only `agentPresetDelegationCeiling` projection. A Session records there the deployment ceiling it was created under, once, with the ceiling ids the roster refused; absence means the deployment configured none, which restricts nothing, and the first record wins, so a resumed Session keeps the ceiling it started under. `delegationCeilingOf(handle, session)` reads it back, and `dsh-tool-subagent/delegation-ceiling-settings` appends it when the Session is created. The event is required on read, not ignorable: a reader that predates the type refuses the Session instead of skipping the record.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
@@ -74,6 +76,7 @@ Activation auditing checks imports, missing services and globally leaked service
 | File | Responsibility |
 |---|---|
 | [index.ts](src/index.ts) | Registration, revisions and Agent bindings |
+| [session.ts](src/session.ts) | Preset, delegation-selection and delegation-ceiling events and projections |
 | [mount.ts](src/mount.ts) | Scoped plugin trees and activation auditing |
 
 </details>
@@ -92,7 +95,7 @@ Activation auditing checks imports, missing services and globally leaked service
 
 #### What the model sees
 
-Nothing directly: the selected preset’s `plugins` own the model-visible tools and prompt sections. A delegation selection is log-only and never enters model history; its only model-visible effect is which `agent_preset` values the delegation tool accepts for that Session.
+Nothing directly: the selected preset’s `plugins` own the model-visible tools and prompt sections. A delegation selection and the ceiling record are log-only and never enter model history; their only model-visible effect is which `agent_preset` values the delegation tool accepts for that Session.
 
 #### Token effect
 

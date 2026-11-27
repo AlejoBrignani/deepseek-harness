@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-rc.1/subagent-delegation-ceiling/guide.md
+/:
+  en: 20fc10d66effca74
+  zh: 0b464d6ceae3080c
+/delegation-ceiling-moves-to-a-deployment-setting:
+  en: 4c7b10b0f5f6c1db
+  zh: 5c800ec86037d72c
+/delegation-ceiling-moves-to-a-deployment-setting/change:
+  en: fcab0b705ac64db7
+  zh: dc8a89f19c857979
+/delegation-ceiling-moves-to-a-deployment-setting/migration:
+  en: ee24eb73b8e48309
+  zh: c514086d8e155fc7

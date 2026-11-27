@@ -52,7 +52,7 @@ declare module '@deepseek-ai/dsh-llm' {
 /** Durable entry list mirroring the rendered catalog lines, for non-model consumers. */
 function catalogSourceEntries(
   skills: SkillSummary[],
-  descriptionMaxLength: number,
+  descriptionMaxLength: number | 'none',
 ): SkillCatalogSource['entries'] {
   return skills.map(skill => ({
     name: skill.name,
@@ -62,13 +62,19 @@ function catalogSourceEntries(
 
 /** Model-facing skill catalog configuration. */
 export interface Config {
-  /** Maximum normalized description length rendered in the session catalog; minimum 3. */
-  catalogDescriptionMaxLength?: number
+  /**
+   * Maximum normalized description length rendered in the session catalog; minimum 3,
+   * or `'none'` to render each description in full.
+   */
+  catalogDescriptionMaxLength?: number | 'none'
 }
 
 /** Validate and default the model-facing skill catalog configuration. */
 export const Config: z<Config> = z.object({
-  catalogDescriptionMaxLength: z.number().default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
+  catalogDescriptionMaxLength: z.union([
+    z.number().min(3),
+    z.const('none'),
+  ]).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
 })
 
 /**
@@ -79,7 +85,7 @@ export const Config: z<Config> = z.object({
  */
 export function apply(ctx: Context, config: Config = {}): void {
   const catalogDescriptionMaxLength = config.catalogDescriptionMaxLength ?? DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH
-  assertPositiveInteger('catalogDescriptionMaxLength', catalogDescriptionMaxLength, 3)
+  assertDescriptionMaxLength('catalogDescriptionMaxLength', catalogDescriptionMaxLength, 3)
 
   const skillTool = defineTool({
     name: 'skill',
@@ -410,9 +416,16 @@ function catalogMessage(
   return undefined
 }
 
-function catalogDescription(value: string, maxLength: number): string {
+function catalogDescription(value: string, maxLength: number | 'none'): string {
   const normalized = value.replaceAll(/\s+/g, ' ').trim()
+  if (maxLength === 'none') return normalized
   return normalized.length <= maxLength ? normalized : `${normalized.slice(0, maxLength - 3)}...`
+}
+
+/** Accepts an integer at or above `minimum`, or `'none'` for no length cap. */
+function assertDescriptionMaxLength(name: string, value: number | 'none', minimum: number): void {
+  if (value === 'none') return
+  assertPositiveInteger(name, value, minimum)
 }
 
 function assertPositiveInteger(name: string, value: number, minimum = 1): void {

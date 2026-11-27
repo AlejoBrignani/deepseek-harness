@@ -12,6 +12,7 @@ import * as mock from './scripted-provider.ts'
 import type { Config as toolConfig } from '../src/index.ts'
 import * as tool from '../src/index.ts'
 import SubagentModelSelectionConfig from '../src/model-selection-settings.ts'
+import SubagentDelegationCeilingConfig from '../src/delegation-ceiling-settings.ts'
 
 const contexts = new Set<Context>()
 afterEach(async () => {
@@ -54,6 +55,9 @@ export async function setup(toolConfig: SetupConfig, mockConfig: Partial<mock.Co
   const ctx = ownContext(new Context())
   const { withModelSelection, hostSelectionEnabled = true, parentAgentOptions, ...config } = toolConfig
   await mountAgentLoopTestDependencies(ctx)
+  // The delegation tool samples the deployment ceiling at mount, so the owner
+  // is part of every setup even when it configures no ceiling.
+  await ctx.plugin(SubagentDelegationCeilingConfig, {})
   if (withModelSelection === true) {
     await ctx.plugin(SubagentModelSelectionConfig, {
       enabled: hostSelectionEnabled,

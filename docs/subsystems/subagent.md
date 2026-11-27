@@ -137,7 +137,7 @@ interface ResolvedSubagentStartRequest extends SubagentStartRequest {
 
 Spawn alone supports an independent `agentPreset`; omission and fork inherit the parent's active composition. The [child preset rules](../../packages/subagent/subagent/README.md#restoring-child-composition) define explicit selection, event ordering, and historical restoration.
 
-A delegation tool's `agent_preset` parameter advertises the deployment's ceiling — the configured allowlist intersected with the presets declared for the `model` audience — and not the calling Session's set, because one static `parameters` object serves every Session sharing the preset revision. The Session's own record narrows that offer when the call executes: the durable log-only `agent-preset/delegation-selection` event commits the complete set the Session permits, an empty list being the explicit decision to delegate to nothing. That empty selection also hides the tool, while a ceiling no declaration makes delegable leaves it visible so an invocation names the ids. A refusal distinguishes an id the Session narrowed away from one the deployment cannot delegate. A child that records no delegation selection of its own inherits its parent's as a narrowing, never as a widening.
+A delegation tool's `agent_preset` parameter advertises the deployment's delegation ceiling as sampled when the plugin mounted — the `allowedAgentPresets` list of the `delegation-ceiling-settings` row — and not the calling Session's set, because one static `parameters` object serves every Session sharing the preset revision. An absent or empty ceiling publishes no parameter; the deployment's enable switch withholds the tool; a non-empty one publishes the enum only on an instance whose provider composes an independent child preset, so a provider that inherits the parent's conversation mounts without the parameter instead of failing. The Session's own record narrows that offer when the call executes: the durable log-only `agent-preset/delegation-selection` event commits the complete set the Session permits, an empty list being the explicit decision to delegate to nothing. An empty or disjoint Session selection keeps the tool published, so an invocation names the plane that excluded the id and the ids in force. A refusal distinguishes an id the Session narrowed away from one the deployment cannot delegate. A child that records no delegation selection of its own inherits its parent's as a narrowing, never as a widening.
 
 A local child has a durable Session and at most one live activation. The manager reserves identity and capacity, prepares the child through its backend, and owns input admission, cold resume, and child-first disposal. The activation result settles after resource release and completion notification. Disposal reports cleanup failure separately without replacing a captured result. Structured capture closes input for that activation; a later cold resume does not inherit the output schema.
 
@@ -427,6 +427,31 @@ type SubagentDescendantListEntry = SubagentListEntry & {
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxsubagentdelegationceiling--subagentdelegationceilingconfig"></a>
+
+### `ctx.subagentDelegationCeiling` — `SubagentDelegationCeilingConfig`
+
+Host settings owner of the delegation ceiling. It exposes the value a delegation tool samples when it mounts, and records in each new Session the ceiling that Session runs under, so a later deployment edit cannot change what an existing Session may delegate to.
+
+A delegation tool that mounted before this plugin activated samples the ceiling once this one does, so the two may appear in either order in a composition.
+
+```ts cordis-catalog
+/**
+ * Read the ceiling this deployment configures right now.
+ * @returns a detached id list in configured order, or undefined when no ceiling is configured.
+ * @throws when the configured list repeats an id.
+ */
+current(): readonly string[] | undefined
+
+/**
+ * Read whether this deployment delegates at all.
+ * @returns false when the deployment withdrew every delegation tool.
+ */
+enabled(): boolean
+```
+
+Source: [`packages/subagent/tool-subagent/src/delegation-ceiling-settings.ts`](../../packages/subagent/tool-subagent/src/delegation-ceiling-settings.ts)
 
 <a id="ctxsubagentmodelselection--subagentmodelselectionconfig"></a>
 

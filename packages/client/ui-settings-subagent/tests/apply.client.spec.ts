@@ -53,8 +53,10 @@ describe('ui-settings-subagent apply', () => {
     expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.session', 'configForms'])
   })
 
-  it('registers one page for both namespaces while the Host serves either, titled in the active locale', async () => {
-    const { ctx, slots } = await bench(['subagent', 'subagent-model-selection-settings'])
+  it('registers one page for its three namespaces while the Host serves any, titled in the active locale', async () => {
+    const { ctx, slots } = await bench([
+      'subagent', 'subagent-model-selection-settings', 'subagent-delegation-ceiling-settings',
+    ])
     declareRoot(slots)
 
     await ctx.plugin({ inject: [...inject], apply }).await()
@@ -65,16 +67,23 @@ describe('ui-settings-subagent apply', () => {
     expect(resolveSlotLabel(entry.options.label)).toBe('子智能体')
     expect(entry.locale).toBe(NS)
     const face = (entry.inject as () => Pick<SubagentCardFace, 'hooks'>)()
-    expect(Object.keys(face.hooks).sort()).toEqual(['subagentLimitsCard', 'subagentModelSelectionCard'])
+    expect(Object.keys(face.hooks).sort()).toEqual([
+      'subagentDelegationCeilingCard', 'subagentLimitsCard', 'subagentModelSelectionCard',
+    ])
   })
 
-  it('registers the page when only the model namespace is served, and nothing when neither is', async () => {
+  it('registers the page when only one namespace is served, and nothing when none is', async () => {
     const { ctx, slots, describeSettings } = await bench(['subagent-model-selection-settings'])
     declareRoot(slots)
     await ctx.plugin({ inject: [...inject], apply }).await()
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
     await ctx.plugin({ inject: [...inject], apply }).dispose()
     expect(slots.entries('plugins.item')).toHaveLength(1)
+
+    const ceiling = await bench(['subagent-delegation-ceiling-settings'])
+    declareRoot(ceiling.slots)
+    await ceiling.ctx.plugin({ inject: [...inject], apply }).await()
+    await vi.waitFor(() => { expect(ceiling.slots.entries('plugins.item')).toHaveLength(1) })
 
     const other = await bench(['shell'])
     declareRoot(other.slots)

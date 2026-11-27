@@ -4,6 +4,10 @@ import { RemoteError, stubConfigForm, type StubConfigForm } from '@deepseek-ai/d
 import { SubagentLimitsCardController, type SubagentLimitsSettings } from '../src/client/subagent-limits-card-controller.ts'
 import { subagentCardFace, subagentCardShell } from '../src/client/subagent-card-controller.ts'
 import {
+  formatCeilingPresets, parseCeilingPresets, SubagentDelegationCeilingCardController,
+  type SubagentDelegationCeilingSettings,
+} from '../src/client/subagent-delegation-ceiling-card-controller.ts'
+import {
   SubagentModelSelectionCardController,
   subagentModelCandidates,
   type SubagentModelSelectionSettings,
@@ -492,6 +496,221 @@ describe('SubagentModelSelectionCardController', () => {
   })
 })
 
+describe('SubagentDelegationCeilingCardController', () => {
+  function ceilingCard(selection: {
+    revision?: number
+    value?: SubagentDelegationCeilingSettings
+    user?: object | null
+    writable?: boolean
+    status?: 'ready' | 'loading'
+  } = {}) {
+    const host = stubConfigForm<SubagentDelegationCeilingSettings>()
+    acceptWrites(host)
+    const controller = new SubagentDelegationCeilingCardController(host.scope)
+    host.publish({
+      status: selection.status ?? 'ready',
+      writable: selection.writable ?? true,
+      revision: selection.revision ?? 3,
+      value: selection.value ?? {},
+      user: selection.user ?? {},
+    })
+    const face = controller.inject()
+    return { host, controller, face, state: () => face.hooks.subagentDelegationCeilingCard.getSnapshot() }
+  }
+
+  it('reads a draft of comma- or newline-separated ids and refuses repeats', () => {
+    expect(parseCeilingPresets('')).toEqual([])
+    expect(parseCeilingPresets('  ')).toEqual([])
+    expect(parseCeilingPresets('alpha, beta')).toEqual(['alpha', 'beta'])
+    expect(parseCeilingPresets('alpha\nbeta')).toEqual(['alpha', 'beta'])
+    for (const draft of ['alpha,,beta', 'alpha,', 'alpha beta', 'alpha, alpha']) {
+      expect(parseCeilingPresets(draft)).toBeUndefined()
+    }
+    expect(formatCeilingPresets(undefined)).toBe('')
+    expect(formatCeilingPresets(['alpha', 'beta'])).toBe('alpha, beta')
+  })
+
+  it('starts on, shows the deployment value, and writes nothing until it is edited', () => {
+    const { host, state } = ceilingCard({ value: { allowedAgentPresets: ['alpha'] } })
+
+    expect(state()).toMatchObject({
+      available: true, writable: true, delegationEnabled: true,
+      text: 'alpha', overridden: false, dirty: false, invalid: false,
+    })
+    expect(host.mutate).not.toHaveBeenCalled()
+  })
+
+  it('stages ids and saves them fenced by the draft revision', async () => {
+    const { host, face, state } = ceilingCard()
+
+    face.editPresets('egm-goldfish, reviewer')
+    expect(state()).toMatchObject({ text: 'egm-goldfish, reviewer', dirty: true, invalid: false })
+
+    face.save()
+    await vi.waitFor(() => { expect(state()).toMatchObject({ saving: false, dirty: false, failed: false }) })
+    expect(host.mutate).toHaveBeenCalledWith([
+      { op: 'set', path: ['allowedAgentPresets'], value: ['egm-goldfish', 'reviewer'] },
+    ], 3)
+    expect(state()).toMatchObject({ overridden: true, text: 'egm-goldfish, reviewer' })
+  })
+
+  it('clears the ceiling instead of storing an empty list', async () => {
+    const { host, face, state } = ceilingCard({
+      value: { allowedAgentPresets: ['alpha'] }, user: { allowedAgentPresets: ['alpha'] },
+    })
+
+    face.editPresets('')
+    expect(state()).toMatchObject({ text: '', dirty: true, overridden: true })
+    face.save()
+    await vi.waitFor(() => { expect(state()).toMatchObject({ saving: false, dirty: false }) })
+
+    expect(host.mutate).toHaveBeenCalledWith([
+      { op: 'unset', path: ['allowedAgentPresets'] },
+    ], 3)
+    expect(state()).toMatchObject({ overridden: false })
+  })
+
+  it('stages the delegation switch and keeps the list for when it is turned back on', async () => {
+    const { host, face, state } = ceilingCard({
+      value: { delegationEnabled: true, allowedAgentPresets: ['alpha'] },
+      user: { delegationEnabled: true, allowedAgentPresets: ['alpha'] },
+    })
+
+    face.toggleDelegation()
+    expect(state()).toMatchObject({ delegationEnabled: false, dirty: true })
+    face.save()
+    await vi.waitFor(() => { expect(state()).toMatchObject({ saving: false, dirty: false, failed: false }) })
+
+    expect(host.mutate).toHaveBeenCalledWith([
+      { op: 'set', path: ['delegationEnabled'], value: false },
+    ], 3)
+    expect(state()).toMatchObject({ delegationEnabled: false, text: 'alpha' })
+  })
+
+  it('returns the switch to the default instead of storing a redundant true', async () => {
+    const { host, face, state } = ceilingCard({ user: { delegationEnabled: false } })
+
+    expect(state()).toMatchObject({ delegationEnabled: false, dirty: false })
+    face.toggleDelegation()
+    expect(state()).toMatchObject({ delegationEnabled: true, dirty: true })
+    face.save()
+    await vi.waitFor(() => { expect(state()).toMatchObject({ saving: false, dirty: false }) })
+
+    expect(host.mutate).toHaveBeenCalledWith([{ op: 'unset', path: ['delegationEnabled'] }], 3)
+  })
+
+  it('blocks an invalid draft from saving and clears the block on a valid edit', async () => {
+    const { host, face, state } = ceilingCard()
+    for (const draft of ['alpha,,beta', 'alpha, alpha']) {
+      face.editPresets(draft)
+      expect(state().invalid).toBe(true)
+    }
+    face.save()
+    await Promise.resolve()
+    expect(host.mutate).not.toHaveBeenCalled()
+
+    face.editPresets('alpha')
+    expect(state().invalid).toBe(false)
+    face.save()
+    await vi.waitFor(() => { expect(state().dirty).toBe(false) })
+    expect(host.mutate).toHaveBeenCalledOnce()
+  })
+
+  it('treats a changed list as a new draft, by id and by length', () => {
+    const { face, state } = ceilingCard({
+      value: { allowedAgentPresets: ['alpha'] }, user: { allowedAgentPresets: ['alpha'] },
+    })
+
+    face.editPresets('beta')
+    expect(state().dirty).toBe(true)
+    face.editPresets('alpha')
+    expect(state().dirty).toBe(false)
+    face.editPresets('alpha, beta')
+    expect(state().dirty).toBe(true)
+    face.discard()
+    expect(state().dirty).toBe(false)
+  })
+
+  it('treats an omitted or null user layer as no override', () => {
+    const { host, state } = ceilingCard()
+    host.publish({ user: null })
+    expect(state()).toMatchObject({ overridden: false, dirty: false, delegationEnabled: true })
+  })
+
+  it('stages a reset back to the deployment value', () => {
+    const { face, state } = ceilingCard({
+      value: { allowedAgentPresets: ['alpha'] }, user: { allowedAgentPresets: ['alpha'] },
+    })
+
+    face.resetCeiling()
+
+    expect(state()).toMatchObject({ text: '', overridden: true, dirty: true })
+  })
+
+  it('keeps the draft when the Host refuses the write', async () => {
+    const { host, face, state } = ceilingCard()
+    host.mutate.mockResolvedValueOnce(false)
+    face.editPresets('alpha')
+
+    face.save()
+    await vi.waitFor(() => { expect(state().failed).toBe(true) })
+
+    expect(state()).toMatchObject({ saving: false, dirty: true, text: 'alpha' })
+  })
+
+  it('reports a clear that the Host accepts but does not store', async () => {
+    const { host, face, state } = ceilingCard({
+      value: { allowedAgentPresets: ['alpha'] }, user: { allowedAgentPresets: ['alpha'] },
+    })
+    host.mutate.mockResolvedValueOnce(true)
+    face.editPresets('')
+
+    face.save()
+    await vi.waitFor(() => { expect(state().failed).toBe(true) })
+
+    expect(state()).toMatchObject({ dirty: true })
+  })
+
+  it('ignores edits while read-only, before the form is ready, and after disposal', () => {
+    const readOnly = ceilingCard({ writable: false })
+    readOnly.face.toggleDelegation()
+    readOnly.face.editPresets('alpha')
+    readOnly.face.resetCeiling()
+    readOnly.face.save()
+    expect(readOnly.host.mutate).not.toHaveBeenCalled()
+    expect(readOnly.state().delegationEnabled).toBe(true)
+
+    const loading = ceilingCard({ status: 'loading' })
+    loading.face.editPresets('alpha')
+    expect(loading.state().text).toBe('')
+
+    const ready = ceilingCard()
+    ready.controller.dispose()
+    ready.face.editPresets('alpha')
+    expect(ready.state().text).toBe('')
+  })
+
+  it('suppresses a write that settles after disposal and ignores discard while saving', async () => {
+    const write = deferred<boolean>()
+    const host = stubConfigForm<SubagentDelegationCeilingSettings>()
+    const controller = new SubagentDelegationCeilingCardController({ ...host.scope, mutate: () => write.promise })
+    host.publish({ status: 'ready', writable: true, revision: 1, value: {}, user: {} })
+    const face = controller.inject()
+    const state = () => face.hooks.subagentDelegationCeilingCard.getSnapshot()
+    face.editPresets('alpha')
+    face.save()
+    expect(state().saving).toBe(true)
+
+    face.discard()
+    expect(state()).toMatchObject({ saving: true, text: 'alpha' })
+
+    controller.dispose()
+    write.resolve(true)
+    await write.promise
+    expect(state()).toMatchObject({ saving: true, text: 'alpha' })
+  })
+})
+
 describe('SubagentLimitsCardController', () => {
   it('validates staged limits, saves them, and restores composed defaults', async () => {
     const host = stubConfigForm<SubagentLimitsSettings>()
@@ -525,8 +744,10 @@ describe('shared Subagent card actions', () => {
   function card() {
     const limits = stubConfigForm<SubagentLimitsSettings>()
     const models = stubConfigForm<SubagentModelSelectionSettings>()
+    const ceiling = stubConfigForm<SubagentDelegationCeilingSettings>()
     const limitFace = new SubagentLimitsCardController(limits.scope).inject()
     const modelFace = new SubagentModelSelectionCardController(models.scope, modelsApi().ctx).inject()
+    const ceilingFace = new SubagentDelegationCeilingCardController(ceiling.scope).inject()
     limits.publish({
       status: 'ready', writable: true, revision: 2,
       value: { maxDepth: 3, maxActiveSubagents: 8 },
@@ -536,14 +757,17 @@ describe('shared Subagent card actions', () => {
       status: 'ready', writable: true, revision: 5,
       value: { enabled: false, allowedModels: [{ provider: 'alpha', model: 'fast' }] }, user: {},
     })
+    ceiling.publish({ status: 'ready', writable: true, revision: 9, value: {}, user: {} })
     acceptWrites(limits)
     acceptWrites(models)
-    const face = subagentCardFace(limitFace, modelFace)
+    acceptWrites(ceiling)
+    const face = subagentCardFace(limitFace, modelFace, ceilingFace)
     const state = () => subagentCardShell(
       face.hooks.subagentLimitsCard.getSnapshot(),
       face.hooks.subagentModelSelectionCard.getSnapshot(),
+      face.hooks.subagentDelegationCeilingCard.getSnapshot(),
     )
-    return { limits, models, face, state }
+    return { limits, models, ceiling, face, state }
   }
 
   it('saves both drafts through their existing namespaces from one action', async () => {
@@ -622,5 +846,27 @@ describe('shared Subagent card actions', () => {
     await vi.waitFor(() => { expect(state()).toMatchObject({ saving: false, dirty: false, failed: false }) })
     expect(limits.mutate).toHaveBeenCalledOnce()
     expect(models.mutate).toHaveBeenCalledTimes(2)
+  })
+
+  it('saves a ceiling draft through its own namespace from the one action', async () => {
+    const { ceiling, face, state } = card()
+    face.editPresets('egm-goldfish')
+    face.save()
+    await vi.waitFor(() => { expect(state()).toMatchObject({ saving: false, dirty: false, failed: false }) })
+
+    expect(ceiling.mutate).toHaveBeenCalledWith([
+      { op: 'set', path: ['allowedAgentPresets'], value: ['egm-goldfish'] },
+    ], 9)
+  })
+
+  it('blocks the whole card when the ceiling draft repeats an id, and discards it', () => {
+    const { ceiling, face, state } = card()
+    face.editPresets('egm-goldfish, egm-goldfish')
+    expect(state().invalid).toBe(true)
+    face.save()
+    expect(ceiling.mutate).not.toHaveBeenCalled()
+    face.discard()
+    expect(state()).toMatchObject({ dirty: false, invalid: false })
+    expect(face.hooks.subagentDelegationCeilingCard.getSnapshot()).toMatchObject({ text: '', overridden: false })
   })
 })

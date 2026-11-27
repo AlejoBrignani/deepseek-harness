@@ -3,26 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-settings-subagent/README.md
 /:
-  en: 91ac9c71d17a231a
-  zh: c0f89c3d36b51581
+  en: 3489c494484aa723
+  zh: 2c46c6b6b1ba8c1d
 /deepseek-ai-dsh-client-ui-settings-subagent:
   en: d1fc570c45a5f42e
   zh: 01eabcac395bca62
 /deepseek-ai-dsh-client-ui-settings-subagent/summary:
-  en: 4b6bf8db1752b902
-  zh: b8ac25ba6bdb96fb
+  en: 9cd7b2e2ae12a3f4
+  zh: 311ca99bf9be0291
 /deepseek-ai-dsh-client-ui-settings-subagent/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-settings-subagent/use-this-package:
-  en: 09ac65efa3352ef4
-  zh: 0a6f9e74e304ef1f
+  en: b66bcbfe7d8a6ba8
+  zh: d8f05e281f3be062
 /deepseek-ai-dsh-client-ui-settings-subagent/understand-the-implementation:
-  en: 5124ebc1880ba9fa
-  zh: 89c2eb2d483962a7
+  en: 1b944e04d190d633
+  zh: 80c1efa32e0de852
 /deepseek-ai-dsh-client-ui-settings-subagent/further-exploration:
-  en: 9b43ebcd30efbdea
-  zh: e6ec50d755fb5e24
+  en: a91f963f19bd0e39
+  zh: 529b7ed690ec54ed
 /deepseek-ai-dsh-client-ui-settings-subagent/model-experience:
   en: 6b7c6f82ab6c8435
   zh: 4517689c899abcbe
